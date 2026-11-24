@@ -56,7 +56,7 @@ export default function WhyPnice() {
       title="Pourquoi expédier avec P-nice"
       lead="Ce que vous trouvez à chaque envoi, sans surprise."
     >
-      <RevealGroup as="ul" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <RevealGroup as="ul" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {reasons.map(({ icon: Icon, title, text, tile, accent }) => (
           <RevealItem as="li" key={title}>
             <div

@@ -70,7 +70,7 @@ export default function ContactBand() {
         </div>
       }
     >
-      <RevealGroup as="ul" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <RevealGroup as="ul" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {CHANNELS.map((c) => (
           <RevealItem as="li" key={c.title}>
             <a

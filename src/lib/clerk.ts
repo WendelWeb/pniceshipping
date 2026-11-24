@@ -32,10 +32,15 @@ export const clerkAppearance = {
   },
 };
 
-/** Embedded pages (/connexion, /inscription): no card chrome, full width. */
+/**
+ * Embedded pages (/connexion, /inscription): no card chrome, full width.
+ * The page already carries the P-nice logo, so Clerk's own application logo
+ * (set in the Clerk dashboard) is hidden here.
+ */
 export const embeddedAuthAppearance = {
   elements: {
     rootBox: "w-full",
+    logoBox: "hidden!",
     cardBox: "w-full max-w-none shadow-none! ring-0! border-0!",
     card: "shadow-none! bg-transparent! px-0! py-0! border-0!",
     footer: "bg-transparent! bg-none! px-0!",

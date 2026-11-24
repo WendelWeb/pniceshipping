@@ -49,7 +49,7 @@ export default function ElectronicsBand() {
         </motion.div>
 
         <div className="lg:col-span-6 xl:col-span-7">
-          <RevealGroup as="ul" className="grid gap-2.5 sm:grid-cols-2">
+          <RevealGroup as="ul" className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {families.map(({ key, group, count, min }) => {
               const Icon = group.icon;
               return (

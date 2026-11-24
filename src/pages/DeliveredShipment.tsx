@@ -672,7 +672,7 @@ const DeliveryDashboard = () => {
 
         {isFilterPanelOpen && (
           <div className="rounded-2xl bg-surface p-5 ring-1 ring-line sm:p-6">
-            <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
               <fieldset>
                 <legend className="mb-2 text-sm font-semibold text-ink">Dates</legend>
                 <div className="grid grid-cols-2 gap-2 xl:grid-cols-1">
@@ -764,7 +764,7 @@ const DeliveryDashboard = () => {
       </div>
 
       {/* KPIs */}
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Indicateurs">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Indicateurs">
         {kpis.map((k, i) => (
           <div key={k.label} className={cn("rounded-2xl p-5 ring-1 print-flat", i === 0 ? "bg-night text-white ring-night" : "bg-surface ring-line")}>
             <p className={cn("text-[13.5px] font-medium", i === 0 ? "text-white/70" : "text-ink-3")}>{k.label}</p>
@@ -955,7 +955,7 @@ const DeliveryDashboard = () => {
         </div>
 
         {loading ? (
-          <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
             {Array.from({ length: 6 }).map((_, i) => (
               <Skeleton key={i} className="h-44 rounded-2xl" />
             ))}
@@ -974,7 +974,7 @@ const DeliveryDashboard = () => {
             />
           </div>
         ) : displayOptions.viewMode === "cards" ? (
-          <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
             {filteredBatches.map((batch) => {
               const client = batch.shipments[0];
               return (
@@ -1066,7 +1066,7 @@ const DeliveryDashboard = () => {
       >
         {selectedBatch && (
           <div className="space-y-5">
-            <dl className="grid gap-3 sm:grid-cols-3">
+            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {[
                 { label: "Colis", value: String(selectedBatch.shipments.length) },
                 { label: "Poids total", value: formatWeight(selectedBatch.totalWeight) },

@@ -122,7 +122,7 @@ const Navbar = () => {
             <Logo className="h-8 lg:h-9" />
           </Link>
 
-          <nav aria-label="Navigation principale" className="ml-4 hidden flex-1 items-center gap-0.5 lg:flex xl:ml-8">
+          <nav aria-label="Navigation principale" className="ml-6 hidden flex-1 items-center gap-0.5 xl:flex 2xl:ml-10">
             {NAV.map((item) => {
               const active = isActive(item);
               return (
@@ -130,7 +130,7 @@ const Navbar = () => {
                   key={item.to}
                   to={item.to}
                   className={cn(
-                    "relative rounded-lg px-3 py-2 text-[14.5px] font-medium transition-colors",
+                    "relative rounded-lg px-3 py-2 text-[14.5px] font-medium whitespace-nowrap transition-colors",
                     active ? "text-ink" : "text-ink-3 hover:bg-ink/[0.04] hover:text-ink"
                   )}
                 >
@@ -148,7 +148,7 @@ const Navbar = () => {
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
-            <Button asChild variant="ghost" size="sm" className="hidden xl:inline-flex">
+            <Button asChild variant="ghost" size="sm" className="hidden 2xl:inline-flex">
               <Link to="/#suivi">
                 <PackageSearch />
                 Suivre un colis
@@ -166,7 +166,7 @@ const Navbar = () => {
 
             <SignedIn>
               {isAdmin && (
-                <Button asChild variant="ghost" size="sm" className="hidden lg:inline-flex">
+                <Button asChild variant="ghost" size="sm" className="hidden xl:inline-flex">
                   <Link to="/admin/dashboard">
                     <ShieldCheck />
                     Administration
@@ -189,7 +189,7 @@ const Navbar = () => {
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="-mr-2 flex size-11 items-center justify-center rounded-xl text-ink transition-colors hover:bg-ink/[0.05] active:scale-95 lg:hidden"
+              className="-mr-2 flex size-11 items-center justify-center rounded-xl text-ink transition-colors hover:bg-ink/[0.05] active:scale-95 xl:hidden"
               aria-expanded={open}
               aria-controls="mobile-menu"
               aria-label="Ouvrir le menu"
@@ -218,7 +218,7 @@ function MobileMenu({ isAdmin, onClose, pathname }: { isAdmin: boolean; onClose:
   const items: NavItem[] = [{ label: "Suivre un colis", to: "/#suivi", icon: PackageSearch }, ...NAV];
 
   return (
-    <div className="fixed inset-0 z-[70] lg:hidden" id="mobile-menu">
+    <div className="fixed inset-0 z-[70] xl:hidden" id="mobile-menu">
       <motion.div
         className="absolute inset-0 bg-ink/50 backdrop-blur-[2px]"
         initial={{ opacity: 0 }}

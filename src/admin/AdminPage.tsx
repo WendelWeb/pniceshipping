@@ -84,7 +84,7 @@ const AdminPage = () => {
             <ErrorState title="Les compteurs n'ont pas pu être chargés" onRetry={() => void refresh()} />
           </div>
         ) : (
-          <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             {STATUS_FLOW.map((stage) => {
               const link = STAGE_LINKS[stage.key];
               const value = counts?.[stage.key];

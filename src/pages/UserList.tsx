@@ -359,7 +359,7 @@ const UserList = () => {
               Le serveur des comptes se réveille, cela peut prendre jusqu'à une minute.
             </p>
           )}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4">
             {Array.from({ length: 9 }).map((_, i) => (
               <div key={i} className="space-y-4 rounded-2xl bg-surface p-5 ring-1 ring-line">
                 <div className="flex items-center gap-3">
@@ -401,11 +401,11 @@ const UserList = () => {
           />
         </div>
       ) : view === "cards" ? (
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4">
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4">
           {shown.map((user) => {
             const stats = perOwner.get(user.id);
             return (
-              <li key={user.id}>
+              <li key={user.id} className="min-w-0">
                 <article className="group flex h-full flex-col rounded-2xl bg-surface ring-1 ring-line transition-[box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:shadow-lg">
                   <button
                     type="button"

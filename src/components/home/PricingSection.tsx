@@ -72,7 +72,7 @@ export function PricingContent() {
     <div className="space-y-10 lg:space-y-14">
       <div className="grid items-start gap-10 lg:grid-cols-12 lg:gap-12">
         <div className="space-y-4 lg:col-span-7">
-          <RevealGroup className="grid gap-3 sm:grid-cols-2">
+          <RevealGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {destinations.map((d, i) => (
               <RevealItem
                 key={d.code}

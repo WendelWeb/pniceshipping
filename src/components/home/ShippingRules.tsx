@@ -56,7 +56,7 @@ export default function ShippingRules() {
       label="Règles d'envoi"
     >
       <div className="grid gap-10 lg:grid-cols-12 lg:gap-12">
-        <RevealGroup as="ul" className="grid gap-3 sm:grid-cols-2 lg:col-span-7">
+        <RevealGroup as="ul" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-7">
           {RULES.map(({ icon: Icon, title, text }, i) => {
             const tone =
               i === 3
