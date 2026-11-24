@@ -1,8 +1,20 @@
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { ArrowRight, Inbox, PackageCheck, RotateCw, Search, UserRound, Users, X } from "lucide-react";
+import { PipelineNav } from "@/admin/components/PipelineNav";
+import { toast } from "sonner";
 import { getAllShipments } from "../utils/shipmentQueries";
 import { Shipment } from "@/types/shipment";
 import { useSettings } from "@/contexts/SettingsContext";
-import { useNavigate } from "react-router-dom";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input, NativeSelect } from "@/components/ui/input";
+import { Avatar } from "@/components/ui/avatar";
+import { TrackingNumber } from "@/components/ui/copy";
+import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
+import { destinationCity } from "@/lib/contact";
+import { money, plural, rate, weight as fmtWeight } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 interface User {
   id: string;
@@ -18,102 +30,156 @@ interface User {
   twoFactorEnabled: boolean;
 }
 
-const CATEGORIES = [
-  "Telephone",
-  "Ordinateur Portbable",
-  "Starlink",
-  "Standard",
-  "Other",
-];
+const CATEGORIES = ["Telephone", "Ordinateur Portbable", "Starlink", "Standard", "Other"];
+
+interface ClientEntry {
+  id: string;
+  firstName: string;
+  lastName: string;
+  username: string;
+  email: string;
+  imageUrl?: string;
+  available: number;
+}
 
 const MarkShipmentAsDelivered = () => {
   const { shippingRates, getRate, getSpecialItemPrice } = useSettings();
   const [users, setUsers] = useState<User[]>([]);
-  const [filteredUsers, setFilteredUsers] = useState<User[]>([]);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState(false);
+  const [allShipments, setAllShipments] = useState<Shipment[]>([]);
+  const [shipmentsLoading, setShipmentsLoading] = useState(true);
+  const [shipmentsError, setShipmentsError] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-  const [shipments, setShipments] = useState<Shipment[]>([]);
   const [selectedShipmentIds, setSelectedShipmentIds] = useState<number[]>([]);
-  const [loading, setLoading] = useState(true);
   const [searchTermUsers, setSearchTermUsers] = useState<string>("");
   const [searchTermShipments, setSearchTermShipments] = useState<string>("");
   const [selectedCategory, setSelectedCategory] = useState<string>("");
-  const [isUserListOpen, setIsUserListOpen] = useState(false);
-  const userSearchRef = useRef<HTMLDivElement>(null);
+  const packagesRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // Feedback after a confirmed delivery
+  useEffect(() => {
+    if ((location.state as { success?: boolean } | null)?.success) {
+      toast.success("Livraison confirmée", { description: "Les colis sont maintenant marqués comme livrés." });
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location, navigate]);
+
+  const fetchUsers = async () => {
+    try {
+      setUsersLoading(true);
+      setUsersError(false);
+      const response = await fetch("https://pniceshippingbackend-2.onrender.com/api/users");
+      if (!response.ok) throw new Error("Échec de la récupération des utilisateurs");
+      const data = await response.json();
+      setUsers(data.data);
+    } catch (err) {
+      console.error(err);
+      setUsersError(true);
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
+  const fetchAvailableShipments = async () => {
+    try {
+      setShipmentsLoading(true);
+      setShipmentsError(false);
+      const results = await getAllShipments();
+      const available = results
+        .filter((shipment) => shipment.status === "Disponible🟢")
+        .map((shipment) => ({
+          ...shipment,
+          statusDates: Array.isArray(shipment.statusDates) ? shipment.statusDates : [],
+        })) as Shipment[];
+      setAllShipments(available);
+    } catch (error) {
+      console.error("Erreur lors de la récupération des colis disponibles:", error);
+      setShipmentsError(true);
+    } finally {
+      setShipmentsLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchUsers = async () => {
-      try {
-        setLoading(true);
-        const response = await fetch(
-          "https://pniceshippingbackend-2.onrender.com/api/users"
-        );
-        if (!response.ok)
-          throw new Error("Échec de la récupération des utilisateurs");
-        const data = await response.json();
-        setUsers(data.data);
-        setFilteredUsers(data.data);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchUsers();
+    void fetchUsers();
+    void fetchAvailableShipments();
   }, []);
 
-  useEffect(() => {
-    const filtered = users.filter(
-      (user) =>
-        `${user.firstName} ${user.lastName}`
-          .toLowerCase()
-          .includes(searchTermUsers.toLowerCase()) ||
-        user.username.toLowerCase().includes(searchTermUsers.toLowerCase()) ||
-        user.emailAddresses.some((email) =>
-          email.emailAddress
-            .toLowerCase()
-            .includes(searchTermUsers.toLowerCase())
-        )
+  // Clients: everyone with parcels waiting, first; any user can still be found by search.
+  const clients: ClientEntry[] = useMemo(() => {
+    const byOwner = new Map<string, number>();
+    allShipments.forEach((s) => byOwner.set(s.ownerId, (byOwner.get(s.ownerId) ?? 0) + 1));
+    const entries = new Map<string, ClientEntry>();
+    users.forEach((u) =>
+      entries.set(u.id, {
+        id: u.id,
+        firstName: u.firstName,
+        lastName: u.lastName,
+        username: u.username,
+        email: u.emailAddresses?.[0]?.emailAddress ?? "",
+        imageUrl: u.imageUrl,
+        available: byOwner.get(u.id) ?? 0,
+      })
     );
-    setFilteredUsers(filtered);
-    setIsUserListOpen(searchTermUsers.length > 0 && filtered.length > 0);
-  }, [searchTermUsers, users]);
-
-  useEffect(() => {
-    if (!selectedUserId) return;
-    const fetchAvailableShipments = async () => {
-      try {
-        setLoading(true);
-        const results = await getAllShipments();
-        const userShipments = results
-          .filter(
-            (shipment) =>
-              shipment.ownerId === selectedUserId &&
-              shipment.status === "Disponible🟢"
-          )
-          .map((shipment) => ({
-            ...shipment,
-            statusDates: Array.isArray(shipment.statusDates)
-              ? shipment.statusDates
-              : [],
-          })) as Shipment[];
-        setShipments(userShipments);
-      } catch (error) {
-        console.error(
-          "Erreur lors de la récupération des colis disponibles:",
-          error
-        );
-      } finally {
-        setLoading(false);
+    // owners missing from the user list (e.g. company account)
+    allShipments.forEach((s) => {
+      if (!entries.has(s.ownerId)) {
+        entries.set(s.ownerId, {
+          id: s.ownerId,
+          firstName: s.fullName || s.userName,
+          lastName: "",
+          username: s.userName,
+          email: s.emailAdress,
+          available: byOwner.get(s.ownerId) ?? 0,
+        });
       }
-    };
-    fetchAvailableShipments();
-  }, [selectedUserId]);
+    });
+    return [...entries.values()].sort(
+      (a, b) => b.available - a.available || `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`)
+    );
+  }, [users, allShipments]);
+
+  const q = searchTermUsers.trim().toLowerCase();
+  const visibleClients = q
+    ? clients.filter(
+        (c) =>
+          `${c.firstName} ${c.lastName}`.toLowerCase().includes(q) ||
+          (c.username ?? "").toLowerCase().includes(q) ||
+          c.email.toLowerCase().includes(q)
+      )
+    : clients.filter((c) => c.available > 0);
+
+  const selectedClient = clients.find((c) => c.id === selectedUserId) ?? null;
+  const shipments = useMemo(
+    () => (selectedUserId ? allShipments.filter((s) => s.ownerId === selectedUserId) : []),
+    [allShipments, selectedUserId]
+  );
+
+  const selectClient = (id: string) => {
+    setSelectedUserId(id);
+    setSelectedShipmentIds([]);
+    setSearchTermShipments("");
+    setSelectedCategory("");
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      window.setTimeout(() => packagesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    }
+  };
 
   const handleSelectShipment = (id: number) => {
-    setSelectedShipmentIds((prev) =>
-      prev.includes(id) ? prev.filter((sId) => sId !== id) : [...prev, id]
-    );
+    setSelectedShipmentIds((prev) => (prev.includes(id) ? prev.filter((sId) => sId !== id) : [...prev, id]));
+  };
+
+  const shipmentCost = (shipment: Shipment) => {
+    const poids = parseFloat(shipment.weight || "0");
+    const specialPrice = getSpecialItemPrice(shipment.category);
+    if (specialPrice !== null) {
+      return { cost: specialPrice, isFixedRate: true, shippingRate: 0 };
+    }
+    const shippingRate = getRate(shipment.destination);
+    return { cost: poids * shippingRate, isFixedRate: false, shippingRate };
   };
 
   // Nouvelle fonction pour calculer le coût total avec un seul SERVICE_FEE (dynamique)
@@ -121,10 +187,7 @@ const MarkShipmentAsDelivered = () => {
     let totalCost = 0;
     selectedShipments.forEach((shipment) => {
       const poids = parseFloat(shipment.weight || "0");
-
-      // Try to get special item price first
       const specialPrice = getSpecialItemPrice(shipment.category);
-
       if (specialPrice !== null) {
         totalCost += specialPrice; // Sans SERVICE_FEE
       } else {
@@ -138,9 +201,7 @@ const MarkShipmentAsDelivered = () => {
 
   const handleDeliver = () => {
     if (selectedShipmentIds.length === 0 || !selectedUserId) return;
-    const selectedShipments = shipments.filter((s) =>
-      selectedShipmentIds.includes(s.id)
-    );
+    const selectedShipments = shipments.filter((s) => selectedShipmentIds.includes(s.id));
     const totalCost = calculateTotalCost(selectedShipments);
     navigate("/admin/confirm-delivery", {
       state: { selectedShipments, selectedUserId, totalCost },
@@ -149,445 +210,294 @@ const MarkShipmentAsDelivered = () => {
 
   const filteredShipments = shipments.filter(
     (shipment) =>
-      (shipment.trackingNumber
-        .toLowerCase()
-        .includes(searchTermShipments.toLowerCase()) ||
-        shipment.fullName
-          .toLowerCase()
-          .includes(searchTermShipments.toLowerCase()) ||
-        shipment.userName
-          .toLowerCase()
-          .includes(searchTermShipments.toLowerCase()) ||
-        shipment.emailAdress
-          .toLowerCase()
-          .includes(searchTermShipments.toLowerCase())) &&
+      (shipment.trackingNumber.toLowerCase().includes(searchTermShipments.toLowerCase()) ||
+        shipment.fullName.toLowerCase().includes(searchTermShipments.toLowerCase()) ||
+        shipment.userName.toLowerCase().includes(searchTermShipments.toLowerCase()) ||
+        shipment.emailAdress.toLowerCase().includes(searchTermShipments.toLowerCase())) &&
       (selectedCategory ? shipment.category === selectedCategory : true)
   );
 
-  return (
-    <div className="bg-gradient-to-br from-gray-100 to-blue-50 min-h-screen">
-      <div className="max-w-7xl mx-auto p-6">
-        <header className="mb-8">
-          <h2 className="text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-blue-600">
-            Marquer comme Livré
-          </h2>
-          <p className="text-gray-600 mt-2 text-lg">
-            Sélectionnez vos colis avec élégance
-          </p>
-        </header>
+  const selectedShipments = shipments.filter((s) => selectedShipmentIds.includes(s.id));
+  const selectedWeight = selectedShipments.reduce((sum, s) => sum + (parseFloat(s.weight || "0") || 0), 0);
+  const allVisibleSelected = filteredShipments.length > 0 && filteredShipments.every((s) => selectedShipmentIds.includes(s.id));
 
-        {/* Sélection des utilisateurs */}
-        <div className="mb-8 grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="relative" ref={userSearchRef}>
-            <label className="block text-gray-700 font-medium mb-2">
-              Rechercher un utilisateur :
-            </label>
-            <input
-              type="text"
-              placeholder="Nom, username ou email..."
+  const loadingAny = usersLoading || shipmentsLoading;
+
+  return (
+    <div className="space-y-6 pb-24 lg:pb-0">
+      <PipelineNav current="available" />
+      <PageHeader
+        icon={PackageCheck}
+        meta="Étape 4 sur 5"
+        title="Livrer des colis"
+        description="Choisissez le client présent au point de retrait, sélectionnez ses colis, puis confirmez la remise."
+        actions={
+          <Button
+            variant="secondary"
+            onClick={() => {
+              void fetchUsers();
+              void fetchAvailableShipments();
+            }}
+            disabled={loadingAny}
+          >
+            <RotateCw className={cn(loadingAny && "animate-spin")} />
+            Actualiser
+          </Button>
+        }
+      />
+
+      <ol className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold" aria-label="Progression">
+        {["Client", "Colis", "Confirmation"].map((label, i) => {
+          const current = i === (selectedUserId ? 1 : 0);
+          const done = i < (selectedUserId ? 1 : 0);
+          return (
+            <li key={label} className="flex items-center gap-2">
+              {i > 0 && <span className="h-px w-6 bg-line-strong" aria-hidden="true" />}
+              <span
+                className={cn(
+                  "flex items-center gap-2 rounded-full px-3 py-1.5 ring-1 ring-inset",
+                  current ? "bg-ink text-white ring-ink" : done ? "bg-brand-50 text-brand-700 ring-brand-200" : "bg-surface text-ink-3 ring-line"
+                )}
+                aria-current={current ? "step" : undefined}
+              >
+                <span className="tnum">{i + 1}</span>
+                {label}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className="grid items-start gap-6 lg:grid-cols-12">
+        {/* Clients */}
+        <section className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line lg:sticky lg:top-6 lg:col-span-4" aria-label="Clients">
+          <div className="space-y-3 border-b border-line p-4">
+            <h2 className="flex items-center gap-2 text-[15.5px] font-bold">
+              <Users className="size-[18px] text-ink-3" aria-hidden="true" />
+              {q ? "Tous les clients" : "Clients avec des colis disponibles"}
+            </h2>
+            <Input
+              leading={<Search />}
+              placeholder="Nom, nom d'utilisateur ou e-mail"
               value={searchTermUsers}
               onChange={(e) => setSearchTermUsers(e.target.value)}
-              className="w-full pl-12 pr-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all duration-300"
+              aria-label="Rechercher un client"
             />
-            <svg
-              className="absolute left-4 top-10 h-5 w-5 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-            {isUserListOpen && (
-              <div className="absolute z-10 mt-2 w-full bg-white rounded-lg shadow-xl max-h-96 overflow-y-auto animate-slide-down">
-                {filteredUsers.map((user) => (
-                  <div
-                    key={user.id}
-                    onClick={() => {
-                      setSelectedUserId(user.id);
-                      setSearchTermUsers("");
-                      setIsUserListOpen(false);
-                    }}
-                    className="p-4 border-b border-gray-100 hover:bg-indigo-50 cursor-pointer transition-all duration-200"
-                  >
-                    <div className="flex items-center gap-4">
-                      {user.imageUrl ? (
-                        <img
-                          src={user.imageUrl}
-                          alt={`${user.firstName}`}
-                          className="w-12 h-12 rounded-full object-cover shadow-sm"
-                        />
-                      ) : (
-                        <div className="w-12 h-12 rounded-full bg-gradient-to-br from-gray-200 to-gray-300 flex items-center justify-center">
-                          <svg
-                            className="h-6 w-6 text-gray-500"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth="2"
-                              d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                            />
-                          </svg>
-                        </div>
-                      )}
-                      <div>
-                        <p className="text-lg font-semibold text-gray-800">
-                          {user.firstName} {user.lastName}
-                        </p>
-                        <p className="text-sm text-gray-600">
-                          @{user.username}
-                        </p>
-                        <p className="text-sm text-gray-500">
-                          {user.emailAddresses[0]?.emailAddress}
-                        </p>
-                      </div>
+          </div>
+          <div className="max-h-[min(60vh,560px)] overflow-y-auto">
+            {loadingAny && clients.length === 0 ? (
+              <ul className="divide-y divide-line">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <li key={i} className="flex items-center gap-3 px-4 py-3">
+                    <Skeleton className="size-10 rounded-full" />
+                    <div className="flex-1 space-y-1.5">
+                      <Skeleton className="h-4 w-32" />
+                      <Skeleton className="h-3 w-40" />
                     </div>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
+            ) : shipmentsError ? (
+              <ErrorState title="Les colis n'ont pas pu être chargés" onRetry={() => void fetchAvailableShipments()} />
+            ) : visibleClients.length === 0 ? (
+              <EmptyState
+                compact
+                icon={q ? Search : Inbox}
+                title={q ? "Aucun client trouvé" : "Aucun colis disponible"}
+                description={
+                  q
+                    ? usersError
+                      ? "La liste des clients n'a pas pu être chargée. Réessayez avec Actualiser."
+                      : "Vérifiez l'orthographe du nom ou de l'e-mail."
+                    : "Les colis rendus disponibles à l'étape 3 apparaîtront ici."
+                }
+              />
+            ) : (
+              <ul className="divide-y divide-line">
+                {visibleClients.map((c) => {
+                  const active = c.id === selectedUserId;
+                  return (
+                    <li key={c.id}>
+                      <button
+                        type="button"
+                        onClick={() => selectClient(c.id)}
+                        aria-pressed={active}
+                        className={cn(
+                          "flex w-full items-center gap-3 px-4 py-3 text-left transition-colors",
+                          active ? "bg-brand-50" : "hover:bg-paper/70"
+                        )}
+                      >
+                        <Avatar src={c.imageUrl} firstName={c.firstName} lastName={c.lastName} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14.5px] font-semibold text-ink">
+                            {c.firstName} {c.lastName}
+                          </span>
+                          <span className="block truncate text-[12.5px] text-ink-3">{c.email || `@${c.username}`}</span>
+                        </span>
+                        {c.available > 0 && (
+                          <span
+                            className={cn(
+                              "tnum rounded-full px-2 text-[12px] leading-6 font-bold",
+                              active ? "bg-brand-600 text-white" : "bg-brand-50 text-brand-700 ring-1 ring-brand-200 ring-inset"
+                            )}
+                            aria-label={`${c.available} colis disponibles`}
+                          >
+                            {c.available}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
+        </section>
 
-          <div className="relative">
-            <label className="block text-gray-700 font-medium mb-2">
-              Sélectionner un utilisateur :
-            </label>
-            <select
-              value={selectedUserId || ""}
-              onChange={(e) => setSelectedUserId(e.target.value || null)}
-              className="w-full cursor-pointer pl-12 pr-10 py-3 border border-gray-300 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none transition-all duration-300"
-            >
-              <option value="">-- Choisir un utilisateur --</option>
-              {users.map((user) => (
-                <option
-                  className="cursor-pointer"
-                  key={user.id}
-                  value={user.id}
+        {/* Parcels */}
+        <section ref={packagesRef} className="scroll-mt-20 lg:col-span-8" aria-label="Colis du client">
+          {!selectedClient ? (
+            <div className="rounded-2xl bg-surface ring-1 ring-line">
+              <EmptyState
+                icon={UserRound}
+                title="Sélectionnez un client"
+                description="Ses colis disponibles s'afficheront ici, avec le montant à encaisser."
+              />
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
+              <div className="flex flex-wrap items-center gap-4 border-b border-line p-4 sm:p-5">
+                <Avatar src={selectedClient.imageUrl} firstName={selectedClient.firstName} lastName={selectedClient.lastName} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[18px] font-bold tracking-[-0.015em] text-ink">
+                    {selectedClient.firstName} {selectedClient.lastName}
+                  </p>
+                  <p className="truncate text-[13.5px] text-ink-3">
+                    {selectedClient.email}
+                    {selectedClient.username ? `, @${selectedClient.username}` : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedUserId(null)}
+                  className="flex size-9 items-center justify-center rounded-lg text-ink-3 hover:bg-sunken hover:text-ink"
+                  aria-label="Changer de client"
                 >
-                  {user.firstName} {user.lastName} (@{user.username})
-                </option>
-              ))}
-            </select>
-            <svg
-              className="absolute left-4 top-10 h-5 w-5 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-              />
-            </svg>
-            <svg
-              className="absolute right-4 top-10 h-5 w-5 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
+                  <X className="size-5" />
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-3 border-b border-line p-4 sm:flex-row sm:p-5">
+                <div className="flex-1">
+                  <Input
+                    leading={<Search />}
+                    placeholder="Numéro de suivi, nom, e-mail"
+                    value={searchTermShipments}
+                    onChange={(e) => setSearchTermShipments(e.target.value)}
+                    aria-label="Rechercher un colis"
+                  />
+                </div>
+                <div className="sm:w-56">
+                  <NativeSelect value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)} aria-label="Catégorie">
+                    <option value="">Toutes les catégories</option>
+                    {CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+              </div>
+
+              {filteredShipments.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={Inbox}
+                  title={shipments.length === 0 ? "Aucun colis disponible pour ce client" : "Aucun colis ne correspond"}
+                  description={shipments.length === 0 ? "Ses colis sont peut-être encore en transit." : undefined}
+                />
+              ) : (
+                <ul className="divide-y divide-line">
+                  <li className="flex items-center gap-3 bg-paper/60 px-4 py-2.5 text-[13px] text-ink-3 sm:px-5">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={() =>
+                        setSelectedShipmentIds(
+                          allVisibleSelected
+                            ? selectedShipmentIds.filter((id) => !filteredShipments.some((s) => s.id === id))
+                            : [...new Set([...selectedShipmentIds, ...filteredShipments.map((s) => s.id)])]
+                        )
+                      }
+                      className="size-4 accent-brand-600"
+                      id="select-all-parcels"
+                    />
+                    <label htmlFor="select-all-parcels" className="font-medium">
+                      Tout sélectionner ({filteredShipments.length})
+                    </label>
+                  </li>
+                  {filteredShipments.map((shipment) => {
+                    const { cost, isFixedRate, shippingRate } = shipmentCost(shipment);
+                    const checked = selectedShipmentIds.includes(shipment.id);
+                    return (
+                      <li key={shipment.id}>
+                        <label
+                          className={cn(
+                            "flex cursor-pointer items-start gap-3 px-4 py-4 transition-colors sm:px-5",
+                            checked ? "bg-brand-50/70" : "hover:bg-paper/60"
+                          )}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => handleSelectShipment(shipment.id)}
+                            className="mt-1 size-5 shrink-0 accent-brand-600"
+                          />
+                          <span className="grid min-w-0 flex-1 gap-x-6 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto]">
+                            <span className="min-w-0">
+                              <TrackingNumber value={shipment.trackingNumber} />
+                              <span className="block truncate text-[13px] text-ink-3">
+                                {shipment.category}, {destinationCity(shipment.destination)}
+                              </span>
+                            </span>
+                            <span className="text-left sm:text-right">
+                              <span className="tnum block text-[15px] font-semibold text-ink">{money(cost)}</span>
+                              <span className="tnum block text-[12.5px] text-ink-3">
+                                {isFixedRate ? "Prix fixe" : `${fmtWeight(shipment.weight)} × ${rate(shippingRate)}`}
+                              </span>
+                            </span>
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Summary bar */}
+      {selectedShipmentIds.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur-md lg:left-[264px] print-hidden">
+          <div className="mx-auto flex max-w-[1480px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6 lg:px-10">
+            <div className="min-w-0 flex-1">
+              <p className="text-[14.5px] font-semibold text-ink">
+                {plural(selectedShipmentIds.length, "colis")}, {fmtWeight(selectedWeight)}
+              </p>
+              <p className="text-[12.5px] text-ink-3">Inclut un seul frais de service de {money(shippingRates.serviceFee)}</p>
+            </div>
+            <p className="tnum text-[26px] font-extrabold tracking-[-0.03em] text-ink">
+              {money(calculateTotalCost(selectedShipments))}
+            </p>
+            <Button size="lg" onClick={handleDeliver}>
+              Continuer
+              <ArrowRight />
+            </Button>
           </div>
         </div>
-
-        {/* Recherche et filtrage des colis */}
-        {selectedUserId && (
-          <div className="mb-8 flex flex-col md:flex-row items-center justify-between gap-6">
-            <div className="relative w-full md:w-1/3">
-              <input
-                type="text"
-                placeholder="Tracking, nom, username, email..."
-                value={searchTermShipments}
-                onChange={(e) => setSearchTermShipments(e.target.value)}
-                className="w-full pl-12 pr-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all duration-300"
-              />
-              <svg
-                className="absolute left-4 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                />
-              </svg>
-            </div>
-            <div className="relative w-full md:w-1/3">
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-full pl-12 pr-10 py-3 cursor-pointer border border-gray-300 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 appearance-none transition-all duration-300"
-              >
-                <option value="" className="cursor-pointer">
-                  Toutes les catégories
-                </option>
-                {CATEGORIES.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
-              <svg
-                className="absolute left-4 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7m-9-4v4m0 0H7m5 0h5"
-                />
-              </svg>
-            </div>
-            <button
-              onClick={handleDeliver}
-              disabled={selectedShipmentIds.length === 0}
-              className={`px-6 cursor-pointer py-3 rounded-lg shadow-lg flex items-center gap-2 transition-all duration-300 ${
-                selectedShipmentIds.length === 0
-                  ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-                  : "bg-gradient-to-r from-indigo-600 to-blue-600 text-white hover:from-indigo-700 hover:to-blue-700 hover:shadow-xl"
-              }`}
-            >
-              <svg
-                className="h-5 w-5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M5 13l4 4L19 7"
-                />
-              </svg>
-              Livrer ({selectedShipmentIds.length})
-            </button>
-          </div>
-        )}
-
-        {/* Affichage du coût total */}
-        {selectedShipmentIds.length > 0 && (
-          <div className="mb-8 p-4 bg-gray-100 rounded-lg">
-            <p className="text-lg font-semibold text-gray-800">
-              Coût total : $
-              {calculateTotalCost(
-                shipments.filter((s) => selectedShipmentIds.includes(s.id))
-              ).toFixed(2)}{" "}
-              (inclut un seul frais de service de $
-              {shippingRates.serviceFee.toFixed(2)})
-            </p>
-          </div>
-        )}
-
-        {/* Affichage des colis */}
-        {loading ? (
-          <div className="flex justify-center items-center h-64">
-            <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-indigo-500"></div>
-          </div>
-        ) : !selectedUserId ? (
-          <div className="bg-white rounded-lg shadow-md p-8 text-center">
-            <p className="text-lg text-gray-500 animate-pulse">
-              Sélectionnez un utilisateur...
-            </p>
-          </div>
-        ) : filteredShipments.length === 0 ? (
-          <div className="bg-white rounded-lg shadow-md p-8 text-center">
-            <p className="text-lg text-gray-500">Aucun colis disponible.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredShipments.map((shipment) => {
-              const poids = parseFloat(shipment.weight || "0");
-              let cost = 0;
-              let isFixedRate = false;
-              let fixedRateCategory: string | undefined;
-              let shippingRate = 0;
-
-              // Try to get special item price first (dynamique)
-              const specialPrice = getSpecialItemPrice(shipment.category);
-
-              if (specialPrice !== null) {
-                // This is a special item with fixed price
-                cost = specialPrice; // Sans SERVICE_FEE
-                isFixedRate = true;
-                fixedRateCategory = shipment.category;
-              } else {
-                // Regular weight-based calculation (dynamique)
-                shippingRate = getRate(shipment.destination);
-                cost = poids * shippingRate; // Sans SERVICE_FEE
-                isFixedRate = false;
-              }
-
-              return (
-                <div
-                  key={shipment.id}
-                  className={`bg-white rounded-lg shadow-md hover:shadow-xl transition-all duration-300 ${
-                    selectedShipmentIds.includes(shipment.id)
-                      ? "ring-2 ring-indigo-500"
-                      : ""
-                  }`}
-                >
-                  <div className="bg-gradient-to-r from-blue-500 to-indigo-500 px-4 py-3 text-white rounded-t-lg flex justify-between items-center">
-                    <h3 className="font-semibold text-lg">
-                      #{shipment.trackingNumber}
-                    </h3>
-                    <span className="bg-green-200 text-green-800 text-xs px-2 py-1 rounded-full">
-                      Disponible
-                    </span>
-                  </div>
-                  <div className="p-4 space-y-2">
-                    <div className="flex items-center">
-                      <input
-                        type="checkbox"
-                        checked={selectedShipmentIds.includes(shipment.id)}
-                        onChange={() => handleSelectShipment(shipment.id)}
-                        className="mr-2 h-5 w-5 cursor-pointer text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
-                      />
-                      <p className="text-gray-800 font-semibold">
-                        {shipment.fullName}
-                      </p>
-                    </div>
-                    <p className="text-sm text-gray-600 flex items-center">
-                      <svg
-                        className="h-4 w-4 mr-2"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                          d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                        />
-                      </svg>
-                      @{shipment.userName}
-                    </p>
-                    <p className="text-sm text-gray-600 flex items-center">
-                      <svg
-                        className="h-4 w-4 mr-2"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                          d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                        />
-                      </svg>
-                      {shipment.emailAdress}
-                    </p>
-                    <p className="text-sm text-gray-600 flex items-center">
-                      <svg
-                        className="h-4 w-4 mr-2"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                          d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                        />
-                      </svg>
-                      {shipment.destination}
-                    </p>
-                    <p className="text-sm text-gray-600 flex items-center">
-                      <svg
-                        className="h-4 w-4 mr-2"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                          d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7m-9-4v4m0 0H7m5 0h5"
-                        />
-                      </svg>
-                      {shipment.category}
-                    </p>
-                    <p className="text-sm text-gray-600 flex items-center">
-                      <svg
-                        className="h-4 w-4 mr-2"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                          d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2"
-                        />
-                      </svg>
-                      {shipment.weight} lbs
-                    </p>
-                    <p className="text-sm text-gray-600 flex items-center">
-                      <svg
-                        className="h-4 w-4 mr-2"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                          d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2-1.343-2-3-2zm0 8c-2.21 0-4-1.79-4-4s1.79-4 4-4 4 1.79 4 4-1.79 4-4-4z"
-                        />
-                      </svg>
-                      Coût : ${cost.toFixed(2)}{" "}
-                      {isFixedRate
-                        ? ` (Tarif fixe pour ${fixedRateCategory})`
-                        : ` ($${shippingRate}/lb)`}
-                      {selectedShipmentIds.length > 1 &&
-                      selectedShipmentIds.includes(shipment.id)
-                        ? " + Frais de service unique appliqué au total"
-                        : ""}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <style>{`
-          @keyframes slideDown {
-            from { opacity: 0; transform: translateY(-10px); }
-            to { opacity: 1; transform: translateY(0); }
-          }
-          .animate-slide-down {
-            animation: slideDown 0.3s ease-out;
-          }
-        `}</style>
-      </div>
+      )}
     </div>
   );
 };

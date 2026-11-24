@@ -1,118 +1,99 @@
-import Admin from "../admin/Admin.tsx"; // ou "@/admin/index" selon le fichier réel
-import AdminPage from "@/admin/AdminPage";
-import AddShipment from "@/admin/add-shipment/AddShipment";
-import ShipmentView from "@/components/ShipmentView.tsx";
-import AboutPage from "@/pages/About";
-import AllShipments from "@/pages/AllShipments";
-import ClientShipments from "@/pages/ClientShipments.tsx";
-import ConfirmDeliveryPage from "@/pages/ConfirmDeliveryPage.tsx";
-import Dashboard from "@/pages/Dashboard";
-import DeliveredShipments from "@/pages/DeliveredShipment.tsx";
+import { lazy, Suspense, type ComponentType } from "react";
+import { Navigate, type RouteObject } from "react-router-dom";
+import PublicLayout from "@/components/layout/PublicLayout";
 import Home from "@/pages/Home";
-import MarkShipmentAsAvailable from "@/pages/MarkShipmentAsAvailable";
-import MarkShipmentAsConfirmed from "@/pages/MarkShipmentAsConfirmed";
-import MarkShipmentAsDelivered from "@/pages/MarkShipmentAsDelivered";
-import MarkShipmentAsTransit from "@/pages/MarkShipmentAsTransit";
-import NotFound from "@/pages/NotFound";
-import Pricing from "@/pages/Pricing";
-import UserList from "@/pages/UserList";
-import AdminSettings from "@/pages/AdminSettings";
-import { RouteObject } from "react-router-dom";
+import { Spinner } from "@/components/ui/feedback";
 
-// Définition des routes sous forme de tableau d'objets RouteObject
+/**
+ * Code splitting: the landing page ships first; the customer area, the auth
+ * pages and the whole back office (charts, tables) load on demand. Visitors
+ * on a phone in Haiti no longer download the admin code.
+ */
+function page(load: () => Promise<{ default: ComponentType }>) {
+  const Component = lazy(load);
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[50vh] flex-1 items-center justify-center py-24">
+          <Spinner label="Chargement…" />
+        </div>
+      }
+    >
+      <Component />
+    </Suspense>
+  );
+}
+
+const Admin = lazy(() => import("../admin/Admin.tsx"));
+const AuthSignIn = lazy(() => import("@/pages/AuthPages").then((m) => ({ default: m.SignInPage })));
+const AuthSignUp = lazy(() => import("@/pages/AuthPages").then((m) => ({ default: m.SignUpPage })));
+
+const fullScreenFallback = (
+  <div className="flex min-h-dvh items-center justify-center bg-paper">
+    <Spinner label="Chargement…" />
+  </div>
+);
+
+/**
+ * Three shells:
+ *  - PublicLayout: site + customer area (navigation, footer, transitions)
+ *  - auth pages: full-screen split layout
+ *  - Admin: guard + back-office layout (sidebar)
+ * Every URL that existed before still resolves.
+ */
 export const routes: RouteObject[] = [
   {
-    path: "/",
-    element: <Home />,
-  },
-  {
-    path: "/home",
-    element: <Home />,
-  },
-  {
-    path: "/about",
-    element: <AboutPage />,
-  },
-  {
-    path: "/dashboard",
-    element: <Dashboard />,
-  },
-  {
-    path: "/shipment/:id",
-    element: <ShipmentView />, // Nouvelle route pour la vue du colis
-  },
-  
-  {
-    path: "/client-shipments/:id",
-    element: <ClientShipments />, // Nouvelle route pour la vue des colis du user depuis admin
-  },
-  
-  {
-    path: "/pricing",
-    element: <Pricing />,
-  },
-  {
-    path: "/admin",
-    element: <Admin />,
+    element: <PublicLayout />,
     children: [
-      {
-        path: "dashboard",
-        element: <AdminPage />,
-        children:[
-          {
-            path:'add-shipment',
-            element: <AddShipment />
-          }
-        ]
-      },
-      {
-        path: "add-shipment",
-        element: <AddShipment />,
-      },
-      {
-        path: "all-users",
-        element: <UserList />,
-      },
-      {
-        path: "all-shipments",
-        element: <AllShipments />,
-      },
-      {
-        path: "pending-shipments",
-        element: <MarkShipmentAsConfirmed />,
-      },
-      {
-        path: "received-shipments",
-        element: <MarkShipmentAsTransit />,
-      },
-      {
-        path: "transit-shipments",
-        element: <MarkShipmentAsAvailable />,
-      },
-      {
-        path: "available-shipments",
-        element: <MarkShipmentAsDelivered />,
-      },
-      {
-        path: "confirm-delivery",
-        element: <ConfirmDeliveryPage />,
-      },
-      {
-        path: "delivered-shipments",
-        element: <DeliveredShipments />
-      },
-      {
-        path: "settings",
-        element: <AdminSettings />
-      },
-
-
-
+      { path: "/", element: <Home /> },
+      { path: "/home", element: <Home /> },
+      { path: "/about", element: page(() => import("@/pages/About")) },
+      { path: "/pricing", element: page(() => import("@/pages/Pricing")) },
+      { path: "/dashboard", element: page(() => import("@/pages/Dashboard")) },
+      { path: "/shipment/:id", element: page(() => import("@/components/ShipmentView")) },
+      { path: "*", element: page(() => import("@/pages/NotFound")) },
     ],
   },
-
   {
-    path: "*",
-    element: <NotFound />,
+    path: "/connexion/*",
+    element: (
+      <Suspense fallback={fullScreenFallback}>
+        <AuthSignIn />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/inscription/*",
+    element: (
+      <Suspense fallback={fullScreenFallback}>
+        <AuthSignUp />
+      </Suspense>
+    ),
+  },
+  {
+    element: (
+      <Suspense fallback={fullScreenFallback}>
+        <Admin />
+      </Suspense>
+    ),
+    children: [
+      { path: "/admin", element: <Navigate to="/admin/dashboard" replace /> },
+      { path: "/admin/dashboard", element: page(() => import("@/admin/AdminPage")) },
+      // ancienne URL imbriquée, conservée pour les favoris
+      { path: "/admin/dashboard/add-shipment", element: <Navigate to="/admin/add-shipment" replace /> },
+      { path: "/admin/add-shipment", element: page(() => import("@/admin/add-shipment/AddShipment")) },
+      { path: "/admin/all-users", element: page(() => import("@/pages/UserList")) },
+      { path: "/admin/all-shipments", element: page(() => import("@/pages/AllShipments")) },
+      { path: "/admin/pending-shipments", element: page(() => import("@/pages/MarkShipmentAsConfirmed")) },
+      { path: "/admin/received-shipments", element: page(() => import("@/pages/MarkShipmentAsTransit")) },
+      { path: "/admin/transit-shipments", element: page(() => import("@/pages/MarkShipmentAsAvailable")) },
+      { path: "/admin/available-shipments", element: page(() => import("@/pages/MarkShipmentAsDelivered")) },
+      { path: "/admin/confirm-delivery", element: page(() => import("@/pages/ConfirmDeliveryPage")) },
+      { path: "/admin/delivered-shipments", element: page(() => import("@/pages/DeliveredShipment")) },
+      { path: "/admin/settings", element: page(() => import("@/pages/AdminSettings")) },
+      // vue admin des colis d'un client (désormais protégée par le garde admin)
+      { path: "/client-shipments/:id", element: page(() => import("@/pages/ClientShipments")) },
+      { path: "/admin/*", element: page(() => import("@/pages/NotFound")) },
+    ],
   },
 ];

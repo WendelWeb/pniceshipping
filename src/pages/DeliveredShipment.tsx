@@ -2,28 +2,20 @@
 import { useState, useEffect, useMemo } from "react";
 import { getDeliveredShipments } from "@/utils/shipmentQueries";
 import { useNavigate } from "react-router-dom";
-import {
-  Truck,
-  Package,
-  Calendar,
-  Search,
-  Filter,
-  FileSpreadsheet,
-  PieChart,
-  DollarSign,
-  MapPin,
-  Weight,
-  AlertTriangle,
-  BarChart3,
-  X,
-  SlidersHorizontal,
-  FileText,
-  Boxes,
-  TableProperties,
-} from "lucide-react";
+import { BarChart3, Boxes, Calendar, Download, LayoutGrid, Printer, Rows3, Search, SlidersHorizontal, X } from "lucide-react";
+import { PipelineNav } from "@/admin/components/PipelineNav";
 import { toast } from "sonner";
-import Loader from "@/components/Loader";
 import { useSettings } from "@/contexts/SettingsContext";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input, NativeSelect } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
+import { Dialog } from "@/components/ui/dialog";
+import { TrackingNumber } from "@/components/ui/copy";
+import { Badge } from "@/components/ui/badge";
+import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
+import { destinationCity, destinationLabel } from "@/lib/contact";
+import { cn } from "@/lib/utils";
 
 // Chart.js
 import {
@@ -48,6 +40,9 @@ import {
   startOfMonth,
   endOfMonth,
   eachDayOfInterval,
+  subMonths,
+  subDays,
+  startOfYear,
 } from "date-fns";
 import { fr } from "date-fns/locale";
 
@@ -65,6 +60,20 @@ ChartJS.register(
   Legend,
   Filler
 );
+
+// Charts speak the same visual language as the rest of the app
+ChartJS.defaults.font.family = '"Figtree", ui-sans-serif, system-ui, sans-serif';
+ChartJS.defaults.font.size = 12;
+ChartJS.defaults.color = "#5d6862";
+ChartJS.defaults.borderColor = "#e0e3dc";
+ChartJS.defaults.plugins.tooltip.backgroundColor = "#0f1a14";
+ChartJS.defaults.plugins.tooltip.padding = 10;
+ChartJS.defaults.plugins.tooltip.cornerRadius = 8;
+ChartJS.defaults.plugins.tooltip.titleFont = { weight: 600 };
+
+const BRAND = "#05713d";
+const SPARK = "#e1762e";
+const HARBOR = "#2f66c9";
 
 // Types
 interface ShipmentInBatch {
@@ -129,92 +138,33 @@ interface FilterParams {
 }
 
 interface DisplayOptions {
-  showCategories: boolean;
-  showDestinations: boolean;
-  showDates: boolean;
-  showDetails: boolean;
-  viewMode: "list" | "grid" | "table";
+  viewMode: "cards" | "table";
   chartType: "bar" | "line" | "pie" | "radar";
 }
 
 // Constantes
 const CATEGORIES = ["Telephone", "Ordinateur Portbable", "Starlink", "Standard", "Other"];
+const SPECIAL_CATEGORIES = ["Telephone", "Ordinateur Portbable", "Starlink"];
 
-const formatCurrency = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
+const formatCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const formatWeight = (weight: number | undefined) => `${Number(weight ?? 0).toFixed(2)} lbs`;
+const toISODate = (d: Date) => format(d, "yyyy-MM-dd");
+
+const PRESETS = [
+  { id: "month", label: "Ce mois-ci", range: () => [startOfMonth(new Date()), endOfMonth(new Date())] },
+  {
+    id: "last-month",
+    label: "Mois dernier",
+    range: () => [startOfMonth(subMonths(new Date(), 1)), endOfMonth(subMonths(new Date(), 1))],
+  },
+  { id: "30d", label: "30 derniers jours", range: () => [subDays(new Date(), 29), new Date()] },
+  { id: "year", label: "Cette année", range: () => [startOfYear(new Date()), new Date()] },
+] as const;
+
+const defaultDateRange = () => ({
+  start: startOfMonth(new Date()).toISOString().slice(0, 10),
+  end: endOfMonth(new Date()).toISOString().slice(0, 10),
 });
-const formatWeight = (weight: number | undefined) => {
-  return `${Number(weight ?? 0).toFixed(2)} lbs`;
-};
-
-// Composant BatchCard séparé
-const BatchCard = ({ batch }: { batch: DeliveryBatch }) => {
-  const navigate = useNavigate();
-  return (
-    <div className="bg-white rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 animate-slide-in overflow-hidden">
-      <div className="p-6">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-            <Boxes className="h-5 w-5 text-blue-600" />
-            Lot #{batch.id}
-          </h3>
-          <p className="text-sm text-gray-600 flex items-center gap-2">
-            <Calendar className="h-5 w-5 text-gray-400" />
-            {batch.deliveryDate}
-          </p>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-          <p className="text-sm text-gray-600 flex items-center gap-2">
-            <Weight className="h-5 w-5 text-gray-400" />
-            Poids : {formatWeight(batch.totalWeight)}
-          </p>
-          <p className="text-sm text-gray-600 flex items-center gap-2">
-            <DollarSign className="h-5 w-5 text-gray-400" />
-            Shipping : {formatCurrency.format(batch.shippingCost)}
-          </p>
-          <p className="text-sm text-gray-600 flex items-center gap-2">
-            <DollarSign className="h-5 w-5 text-gray-400" />
-            Frais : {formatCurrency.format(batch.serviceFee)}
-          </p>
-        </div>
-        <div className="border-t border-gray-200 pt-4">
-          <h4 className="text-sm font-medium text-gray-700 mb-2">
-            Shipments dans ce lot ({batch.shipments.length})
-          </h4>
-          <div className="space-y-3">
-            {batch.shipments.map((shipment) => (
-              <div
-                key={shipment.id}
-                className="flex justify-between items-center text-sm text-gray-600 cursor-pointer hover:text-blue-600"
-                onClick={() => navigate(`/shipment/${shipment.id}`)}
-              >
-                <div className="flex items-center gap-2">
-                  <Package className="h-4 w-4 text-blue-500" />
-                  <span>{shipment.trackingNumber}</span> -{" "}
-                  <span>
-                    {shipment.fullName} (@{shipment.userName})
-                  </span>
-                </div>
-                <div className="flex items-center gap-4">
-                  <span>{formatWeight(shipment.details.weight)}</span>
-                  <span>
-                    {formatCurrency.format(shipment.details.shippingCost)}
-                    {shipment.details.isFixedRate
-                      ? ` (Tarif fixe pour ${shipment.details.fixedRateCategory})`
-                      : ` ($/lb)`}
-                    {batch.shipments.length > 1 ? " + Frais de service unique" : ""}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-      <div className="h-1 bg-gradient-to-r from-teal-500 to-green-500" />
-    </div>
-  );
-};
 
 // Composant principal
 const DeliveryDashboard = () => {
@@ -237,37 +187,26 @@ const DeliveryDashboard = () => {
   });
   const [filters, setFilters] = useState<FilterParams>({
     searchTerm: "",
-    dateRange: {
-      start: startOfMonth(new Date()).toISOString().slice(0, 10),
-      end: endOfMonth(new Date()).toISOString().slice(0, 10),
-    },
+    dateRange: defaultDateRange(),
     priceRange: { min: "", max: "" },
     categories: [],
     destinations: [],
     sortBy: "deliveryDate",
     sortOrder: "desc",
   });
-  const [displayOptions, setDisplayOptions] = useState<DisplayOptions>({
-    showCategories: true,
-    showDestinations: true,
-    showDates: true,
-    showDetails: false,
-    viewMode: "list",
-    chartType: "bar",
-  });
+  const [displayOptions, setDisplayOptions] = useState<DisplayOptions>({ viewMode: "cards", chartType: "bar" });
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
   const [selectedBatch, setSelectedBatch] = useState<DeliveryBatch | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
 
   const uniqueDestinations = useMemo(() => {
-    const destinations = batches.flatMap((batch) =>
-      batch.shipments.map((shipment) => shipment.destination)
-    );
+    const destinations = batches.flatMap((batch) => batch.shipments.map((shipment) => shipment.destination));
     return [...new Set(destinations)];
   }, [batches]);
 
   useEffect(() => {
     fetchBatches();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchBatches = async () => {
@@ -286,12 +225,10 @@ const DeliveryDashboard = () => {
           const specialPrice = getSpecialItemPrice(s.category);
 
           if (specialPrice !== null) {
-            // This is a special item with fixed price
             shippingCost = specialPrice;
             isFixedRate = true;
             fixedRateCategory = s.category;
           } else {
-            // Regular weight-based calculation
             const shippingRate = getRate(s.destination);
             shippingCost = weight * shippingRate;
             isFixedRate = false;
@@ -322,9 +259,7 @@ const DeliveryDashboard = () => {
 
         return {
           ...batch,
-          deliveryDate: batch.deliveryDate
-            ? batch.deliveryDate.toISOString().slice(0, 10)
-            : "N/A",
+          deliveryDate: batch.deliveryDate ? batch.deliveryDate.toISOString().slice(0, 10) : "N/A",
           totalWeight,
           shippingCost,
           serviceFee,
@@ -337,24 +272,19 @@ const DeliveryDashboard = () => {
         };
       });
       setBatches(formattedBatches);
-      toast.success("Données chargées avec succès");
     } catch (error) {
-      console.error("Erreur lors de la récupération des lots :", error);
+      console.error("Erreur lors de la récupération des lots :", error);
       setError("Impossible de charger les données. Veuillez réessayer.");
-      toast.error("Erreur de chargement des données");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (batches.length === 0) return;
     let filtered = [...batches];
     if (filters.dateRange.start && filters.dateRange.end) {
       filtered = filtered.filter(
-        (batch) =>
-          batch.deliveryDate >= filters.dateRange.start &&
-          batch.deliveryDate <= filters.dateRange.end
+        (batch) => batch.deliveryDate >= filters.dateRange.start && batch.deliveryDate <= filters.dateRange.end
       );
     }
     if (filters.searchTerm) {
@@ -362,37 +292,27 @@ const DeliveryDashboard = () => {
       filtered = filtered.filter((batch) =>
         batch.shipments.some(
           (s) =>
-            s.trackingNumber.toLowerCase().includes(searchLower) ||
-            s.fullName.toLowerCase().includes(searchLower) ||
-            s.userName.toLowerCase().includes(searchLower) ||
-            s.emailAdress.toLowerCase().includes(searchLower) ||
-            s.destination.toLowerCase().includes(searchLower) ||
+            s.trackingNumber?.toLowerCase().includes(searchLower) ||
+            s.fullName?.toLowerCase().includes(searchLower) ||
+            s.userName?.toLowerCase().includes(searchLower) ||
+            s.emailAdress?.toLowerCase().includes(searchLower) ||
+            s.destination?.toLowerCase().includes(searchLower) ||
             batch.ownerId.toLowerCase().includes(searchLower) ||
             String(batch.id).includes(searchLower)
         )
       );
     }
     if (filters.categories.length > 0) {
-      filtered = filtered.filter((batch) =>
-        batch.shipments.some((s) => filters.categories.includes(s.category))
-      );
+      filtered = filtered.filter((batch) => batch.shipments.some((s) => filters.categories.includes(s.category)));
     }
     if (filters.destinations.length > 0) {
-      filtered = filtered.filter((batch) =>
-        batch.shipments.some((s) =>
-          filters.destinations.includes(s.destination)
-        )
-      );
+      filtered = filtered.filter((batch) => batch.shipments.some((s) => filters.destinations.includes(s.destination)));
     }
     if (filters.priceRange.min !== "") {
-      filtered = filtered.filter(
-        (batch) => batch.totalCost >= Number(filters.priceRange.min)
-      );
+      filtered = filtered.filter((batch) => batch.totalCost >= Number(filters.priceRange.min));
     }
     if (filters.priceRange.max !== "") {
-      filtered = filtered.filter(
-        (batch) => batch.totalCost <= Number(filters.priceRange.max)
-      );
+      filtered = filtered.filter((batch) => batch.totalCost <= Number(filters.priceRange.max));
     }
     filtered.sort((a, b) => {
       let valueA, valueB;
@@ -417,13 +337,7 @@ const DeliveryDashboard = () => {
           valueA = a.deliveryDate;
           valueB = b.deliveryDate;
       }
-      return filters.sortOrder === "asc"
-        ? valueA > valueB
-          ? 1
-          : -1
-        : valueA < valueB
-        ? 1
-        : -1;
+      return filters.sortOrder === "asc" ? (valueA > valueB ? 1 : -1) : valueA < valueB ? 1 : -1;
     });
     setFilteredBatches(filtered);
     calculateMonthlyStats(filtered);
@@ -444,34 +358,17 @@ const DeliveryDashboard = () => {
       });
       return;
     }
-    const totalShipments = batchesToAnalyze.reduce(
-      (sum, b) => sum + b.shipments.length,
-      0
-    );
-    const totalWeight = batchesToAnalyze.reduce(
-      (sum, b) => sum + b.totalWeight,
-      0
-    );
-    const totalShippingCost = batchesToAnalyze.reduce(
-      (sum, b) => sum + b.shippingCost,
-      0
-    );
-    const totalServiceFees = batchesToAnalyze.reduce(
-      (sum, b) => sum + b.serviceFee,
-      0
-    );
-    const totalRevenue = batchesToAnalyze.reduce(
-      (sum, b) => sum + b.totalCost,
-      0
-    );
+    const totalShipments = batchesToAnalyze.reduce((sum, b) => sum + b.shipments.length, 0);
+    const totalWeight = batchesToAnalyze.reduce((sum, b) => sum + b.totalWeight, 0);
+    const totalShippingCost = batchesToAnalyze.reduce((sum, b) => sum + b.shippingCost, 0);
+    const totalServiceFees = batchesToAnalyze.reduce((sum, b) => sum + b.serviceFee, 0);
+    const totalRevenue = batchesToAnalyze.reduce((sum, b) => sum + b.totalCost, 0);
     const destinations: Record<string, number> = {};
     const categories: Record<string, number> = {};
     batchesToAnalyze.forEach((batch) => {
       batch.shipments.forEach((shipment) => {
-        destinations[shipment.destination] =
-          (destinations[shipment.destination] || 0) + 1;
-        categories[shipment.category] =
-          (categories[shipment.category] || 0) + 1;
+        destinations[shipment.destination] = (destinations[shipment.destination] || 0) + 1;
+        categories[shipment.category] = (categories[shipment.category] || 0) + 1;
       });
     });
     let topDestination = { name: "N/A", count: 0 };
@@ -496,18 +393,12 @@ const DeliveryDashboard = () => {
   };
 
   const calculateRevenueBreakdown = () => {
-    const serviceFeeRevenue = filteredBatches.reduce(
-      (sum, batch) => sum + batch.serviceFee,
-      0
-    );
+    const serviceFeeRevenue = filteredBatches.reduce((sum, batch) => sum + batch.serviceFee, 0);
     const bookRevenue = filteredBatches.reduce(
       (sum, batch) =>
         sum +
         batch.shipments.reduce(
-          (acc, shipment) =>
-            !["Telephone", "Ordinateur Portbable", "Starlink"].includes(shipment.category)
-              ? acc + shipment.details.shippingCost
-              : acc,
+          (acc, shipment) => (!SPECIAL_CATEGORIES.includes(shipment.category) ? acc + shipment.details.shippingCost : acc),
           0
         ),
       0
@@ -516,10 +407,7 @@ const DeliveryDashboard = () => {
       (sum, batch) =>
         sum +
         batch.shipments.reduce(
-          (acc, shipment) =>
-            ["Telephone", "Ordinateur Portbable", "Starlink"].includes(shipment.category)
-              ? acc + shipment.details.shippingCost
-              : acc,
+          (acc, shipment) => (SPECIAL_CATEGORIES.includes(shipment.category) ? acc + shipment.details.shippingCost : acc),
           0
         ),
       0
@@ -530,25 +418,23 @@ const DeliveryDashboard = () => {
   const prepareChartData = () => {
     let startDate = new Date(filters.dateRange.start);
     let endDate = new Date(filters.dateRange.end);
-    if (!isValid(startDate) || !isValid(endDate)) {
+    if (!isValid(startDate) || !isValid(endDate) || startDate > endDate) {
       startDate = startOfMonth(new Date());
       endDate = endOfMonth(new Date());
     }
     const dateRange = eachDayOfInterval({ start: startDate, end: endDate });
-    const labels = dateRange.map((date) => format(date, "dd/MM"));
+    const labels = dateRange.map((d) => format(d, "dd/MM"));
     const data = labels.map(() => 0);
     filteredBatches.forEach((batch) => {
       const batchDate = parseISO(batch.deliveryDate);
       if (isValid(batchDate)) {
         const dayIndex = dateRange.findIndex(
-          (date) =>
-            date.getDate() === batchDate.getDate() &&
-            date.getMonth() === batchDate.getMonth() &&
-            date.getFullYear() === batchDate.getFullYear()
+          (d) =>
+            d.getDate() === batchDate.getDate() &&
+            d.getMonth() === batchDate.getMonth() &&
+            d.getFullYear() === batchDate.getFullYear()
         );
-        if (dayIndex !== -1) {
-          data[dayIndex] += batch.shipments.length;
-        }
+        if (dayIndex !== -1) data[dayIndex] += batch.shipments.length;
       }
     });
     return { labels, data };
@@ -556,6 +442,8 @@ const DeliveryDashboard = () => {
 
   const chartData = prepareChartData();
   const revenueBreakdown = calculateRevenueBreakdown();
+  const breakdownTotal =
+    revenueBreakdown.serviceFeeRevenue + revenueBreakdown.bookRevenue + revenueBreakdown.specialItemsRevenue;
 
   const exportToCSV = () => {
     try {
@@ -605,54 +493,31 @@ const DeliveryDashboard = () => {
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.setAttribute(
-        "download",
-        `export_shipments_${format(new Date(), "yyyy-MM-dd")}.csv`
-      );
+      link.setAttribute("download", `export_shipments_${format(new Date(), "yyyy-MM-dd")}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      toast.success("Export CSV réussi");
+      toast.success("Export CSV téléchargé", { description: `${rows.length} lignes` });
     } catch (error) {
-      toast.error("Erreur lors de l'exportation");
+      toast.error("L'export a échoué");
       console.error("Erreur export CSV:", error);
     }
   };
 
-  const exportToPDF = () => {
-    toast.info("Préparation du PDF...");
-    setTimeout(() => toast.success("PDF exporté avec succès"), 2000);
-  };
+  const handleFilterChange = (key: string, value: any) => setFilters((prev) => ({ ...prev, [key]: value }));
 
-  const handleFilterChange = (key: string, value: any) => {
-    setFilters((prev) => ({ ...prev, [key]: value }));
-  };
+  const handleDateRangeChange = (type: "start" | "end", value: string) =>
+    setFilters((prev) => ({ ...prev, dateRange: { ...prev.dateRange, [type]: value } }));
 
-  const handleDateRangeChange = (type: "start" | "end", value: string) => {
-    setFilters((prev) => ({
-      ...prev,
-      dateRange: { ...prev.dateRange, [type]: value },
-    }));
-  };
-
-  const handlePriceRangeChange = (
-    type: "min" | "max",
-    value: string | number
-  ) => {
-    setFilters((prev) => ({
-      ...prev,
-      priceRange: { ...prev.priceRange, [type]: value },
-    }));
-  };
+  const handlePriceRangeChange = (type: "min" | "max", value: string | number) =>
+    setFilters((prev) => ({ ...prev, priceRange: { ...prev.priceRange, [type]: value } }));
 
   const handleCategoryChange = (category: string) => {
     setFilters((prev) => {
       const categories = [...prev.categories];
       return {
         ...prev,
-        categories: categories.includes(category)
-          ? categories.filter((c) => c !== category)
-          : [...categories, category],
+        categories: categories.includes(category) ? categories.filter((c) => c !== category) : [...categories, category],
       };
     });
   };
@@ -672,21 +537,13 @@ const DeliveryDashboard = () => {
   const resetFilters = () => {
     setFilters({
       searchTerm: "",
-      dateRange: {
-        start: startOfMonth(new Date()).toISOString().slice(0, 10),
-        end: endOfMonth(new Date()).toISOString().slice(0, 10),
-      },
+      dateRange: defaultDateRange(),
       priceRange: { min: "", max: "" },
       categories: [],
       destinations: [],
       sortBy: "deliveryDate",
       sortOrder: "desc",
     });
-    toast.info("Filtres réinitialisés");
-  };
-
-  const handleDisplayOptionChange = (key: keyof DisplayOptions, value: any) => {
-    setDisplayOptions((prev) => ({ ...prev, [key]: value }));
   };
 
   const toggleDetailModal = (batch: DeliveryBatch | null = null) => {
@@ -699,852 +556,576 @@ const DeliveryDashboard = () => {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex flex-col justify-center items-center">
-        <Loader />
-        <p className="mt-4 text-lg text-gray-600">Chargement des données...</p>
-      </div>
-    );
-  }
+  const activePreset = PRESETS.find((p) => {
+    const [s, e] = p.range();
+    return toISODate(s) === filters.dateRange.start && toISODate(e) === filters.dateRange.end;
+  })?.id;
+
+  const advancedCount =
+    filters.categories.length +
+    filters.destinations.length +
+    (filters.priceRange.min !== "" ? 1 : 0) +
+    (filters.priceRange.max !== "" ? 1 : 0);
+
+  const periodLabel = (() => {
+    const s = parseISO(filters.dateRange.start);
+    const e = parseISO(filters.dateRange.end);
+    if (!isValid(s) || !isValid(e)) return "Période personnalisée";
+    return `Du ${format(s, "d MMM yyyy", { locale: fr })} au ${format(e, "d MMM yyyy", { locale: fr })}`;
+  })();
 
   if (error) {
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col justify-center items-center">
-        <AlertTriangle size={60} className="text-red-500" />
-        <h2 className="mt-4 text-2xl font-bold text-gray-800">
-          Erreur de chargement
-        </h2>
-        <p className="mt-2 text-lg text-gray-600">{error}</p>
-        <button
-          onClick={fetchBatches}
-          className="mt-6 px-6 py-2 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700 transition-all duration-300 flex items-center gap-2"
-        >
-          Réessayer
-        </button>
+      <div className="space-y-6">
+        <PageHeader meta="Étape 5 sur 5" title="Livrés et revenus" />
+        <div className="rounded-2xl bg-surface ring-1 ring-line">
+          <ErrorState title="Erreur de chargement" description={error} onRetry={fetchBatches} retrying={loading} />
+        </div>
       </div>
     );
   }
 
-  const currentMonth = format(new Date(), "MMMM yyyy", { locale: fr });
+  const kpis = [
+    { label: "Revenu", value: formatCurrency.format(currentMonthStats.totalRevenue), sub: `${currentMonthStats.totalBatches} livraisons` },
+    { label: "Colis livrés", value: String(currentMonthStats.totalShipments), sub: `Catégorie principale : ${currentMonthStats.topCategory.name}` },
+    {
+      label: "Poids total",
+      value: formatWeight(currentMonthStats.totalWeight),
+      sub: `Moyenne ${formatWeight(currentMonthStats.avgShipmentWeight)} par colis`,
+    },
+    {
+      label: "Destination principale",
+      value: currentMonthStats.topDestination.name === "N/A" ? "—" : destinationCity(currentMonthStats.topDestination.name),
+      sub: `${currentMonthStats.topDestination.count} colis`,
+    },
+  ];
+
+  const breakdown = [
+    { label: "Au poids", value: revenueBreakdown.bookRevenue, color: "bg-brand-600" },
+    { label: "Prix fixes (téléphones, portables, Starlink)", value: revenueBreakdown.specialItemsRevenue, color: "bg-spark-500" },
+    { label: "Frais de service", value: revenueBreakdown.serviceFeeRevenue, color: "bg-harbor-500" },
+  ];
 
   return (
-    <div className="min-h-screen bg-gray-50 font-sans">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <header className="mb-8">
-          <div className="flex flex-col sm:flex-row justify-between items-center">
-            <div>
-              <h2 className="text-3xl font-bold text-gray-900 flex items-center">
-                <Boxes className="mr-2 h-8 w-8 text-blue-600" />
-                REVENUS POUR LE MOIS DE {currentMonth.toUpperCase()}
-              </h2>
-              <p className="mt-1 text-lg text-gray-600">
-                Suivi et analyse des revenus des expéditions livrées
-              </p>
-            </div>
-            <div className="flex gap-3 mt-4 sm:mt-0">
-              <button
-                onClick={exportToCSV}
-                className="px-4 py-2 bg-green-600 text-white rounded-lg shadow hover:bg-green-700 transition-all duration-300 flex items-center gap-2"
-              >
-                <FileSpreadsheet size={18} />
-                Excel
-              </button>
-              <button
-                onClick={exportToPDF}
-                className="px-4 py-2 bg-red-600 text-white rounded-lg shadow hover:bg-red-700 transition-all duration-300 flex items-center gap-2"
-              >
-                <FileText size={18} />
-                PDF
-              </button>
-              <button
-                onClick={() => setIsFilterPanelOpen(!isFilterPanelOpen)}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700 transition-all duration-300 flex items-center gap-2"
-              >
-                <Filter size={18} />
-                Filtres
-              </button>
-            </div>
+    <div className="space-y-6">
+      <div className="print-hidden">
+        <PipelineNav current="delivered" />
+      </div>
+      <PageHeader
+        icon={BarChart3}
+        tone="ink"
+        meta="Étape 5 sur 5"
+        title="Livrés et revenus"
+        description={periodLabel}
+        actions={
+          <div className="flex gap-2 print-hidden">
+            <Button variant="secondary" onClick={exportToCSV} disabled={loading || filteredBatches.length === 0}>
+              <Download />
+              Export CSV
+            </Button>
+            <Button variant="secondary" onClick={() => window.print()} disabled={loading}>
+              <Printer />
+              Imprimer / PDF
+            </Button>
           </div>
+        }
+      />
 
-          <div className="mt-6 flex flex-col sm:flex-row gap-4">
-            <div className="relative flex-1">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Search className="h-5 w-5 text-gray-400" />
-              </div>
-              <input
-                type="text"
-                placeholder="Rechercher par N° tracking, client, destination..."
+      {/* Filters */}
+      <div className="space-y-3 print-hidden">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+          <Segmented<string>
+            label="Période"
+            value={activePreset ?? "custom"}
+            onChange={(id) => {
+              const preset = PRESETS.find((p) => p.id === id);
+              if (!preset) return;
+              const [s, e] = preset.range();
+              setFilters((prev) => ({ ...prev, dateRange: { start: toISODate(s), end: toISODate(e) } }));
+            }}
+            options={[
+              ...PRESETS.map((p) => ({ value: p.id, label: p.label })),
+              ...(activePreset ? [] : [{ value: "custom", label: "Personnalisée" }]),
+            ]}
+            className="w-fit max-w-full"
+          />
+          <div className="flex flex-1 gap-2">
+            <div className="flex-1">
+              <Input
+                leading={<Search />}
+                placeholder="Numéro, client, destination, lot"
                 value={filters.searchTerm}
-                onChange={(e) =>
-                  handleFilterChange("searchTerm", e.target.value)
-                }
-                className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg bg-white shadow-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                onChange={(e) => handleFilterChange("searchTerm", e.target.value)}
+                aria-label="Rechercher"
               />
             </div>
-            <div className="flex gap-2">
-              <select
-                value={filters.sortBy}
-                onChange={(e) => handleFilterChange("sortBy", e.target.value)}
-                className="block w-40 pl-3 pr-10 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              >
-                <option value="deliveryDate">Date</option>
-                <option value="totalCost">Coût total</option>
-                <option value="totalWeight">Poids</option>
-                <option value="shipmentCount">Nb colis</option>
-              </select>
-              <select
-                value={filters.sortOrder}
-                onChange={(e) =>
-                  handleFilterChange(
-                    "sortOrder",
-                    e.target.value as "asc" | "desc"
-                  )
-                }
-                className="block w-24 pl-3 pr-10 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              >
-                <option value="asc">↑ Asc</option>
-                <option value="desc">↓ Desc</option>
-              </select>
-              <select
-                value={displayOptions.viewMode}
-                onChange={(e) =>
-                  handleDisplayOptionChange(
-                    "viewMode",
-                    e.target.value as "list" | "grid" | "table"
-                  )
-                }
-                className="block w-28 pl-3 pr-10 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              >
-                <option value="list">Liste</option>
-                <option value="grid">Grille</option>
-                <option value="table">Tableau</option>
-              </select>
-            </div>
+            <Button
+              variant={isFilterPanelOpen || advancedCount > 0 ? "soft" : "secondary"}
+              onClick={() => setIsFilterPanelOpen(!isFilterPanelOpen)}
+              aria-expanded={isFilterPanelOpen}
+            >
+              <SlidersHorizontal />
+              Filtres{advancedCount > 0 ? ` (${advancedCount})` : ""}
+            </Button>
           </div>
-        </header>
+        </div>
 
         {isFilterPanelOpen && (
-          <div className="mb-8 bg-white p-6 rounded-lg shadow-md border border-gray-200 animate-fadeIn">
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="text-lg font-medium text-gray-900 flex items-center">
-                <SlidersHorizontal className="mr-2 h-5 w-5 text-blue-600" />
-                Filtres avancés
-              </h3>
-              <button
-                onClick={() => setIsFilterPanelOpen(false)}
-                className="text-gray-400 hover:text-gray-500"
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Plage de dates
-                </label>
-                <div className="flex flex-col gap-2">
-                  <input
-                    type="date"
-                    value={filters.dateRange.start}
-                    onChange={(e) =>
-                      handleDateRangeChange("start", e.target.value)
-                    }
-                    className="block w-full pl-3 pr-10 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  />
-                  <input
-                    type="date"
-                    value={filters.dateRange.end}
-                    onChange={(e) =>
-                      handleDateRangeChange("end", e.target.value)
-                    }
-                    className="block w-full pl-3 pr-10 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  />
+          <div className="rounded-2xl bg-surface p-5 ring-1 ring-line sm:p-6">
+            <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold text-ink">Dates</legend>
+                <div className="grid grid-cols-2 gap-2 xl:grid-cols-1">
+                  <Input type="date" value={filters.dateRange.start} onChange={(e) => handleDateRangeChange("start", e.target.value)} aria-label="Date de début" />
+                  <Input type="date" value={filters.dateRange.end} onChange={(e) => handleDateRangeChange("end", e.target.value)} aria-label="Date de fin" />
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Fourchette de prix
-                </label>
-                <div className="flex gap-2 items-center">
-                  <input
-                    type="number"
-                    placeholder="Min $"
-                    value={filters.priceRange.min}
-                    onChange={(e) =>
-                      handlePriceRangeChange("min", e.target.value)
-                    }
-                    className="block w-full pl-3 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  />
-                  <span>-</span>
-                  <input
-                    type="number"
-                    placeholder="Max $"
-                    value={filters.priceRange.max}
-                    onChange={(e) =>
-                      handlePriceRangeChange("max", e.target.value)
-                    }
-                    className="block w-full pl-3 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  />
+              </fieldset>
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold text-ink">Montant du lot</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input type="number" placeholder="Min $" value={filters.priceRange.min} onChange={(e) => handlePriceRangeChange("min", e.target.value)} aria-label="Montant minimum" />
+                  <Input type="number" placeholder="Max $" value={filters.priceRange.max} onChange={(e) => handlePriceRangeChange("max", e.target.value)} aria-label="Montant maximum" />
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Catégories
-                </label>
-                <div className="max-h-32 overflow-y-auto p-2 border border-gray-300 rounded-lg">
-                  {CATEGORIES.map((category) => (
-                    <div key={category} className="flex items-center mb-1">
-                      <input
-                        type="checkbox"
-                        id={`category-${category}`}
-                        checked={filters.categories.includes(category)}
-                        onChange={() => handleCategoryChange(category)}
-                        className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
-                      />
-                      <label
-                        htmlFor={`category-${category}`}
-                        className="ml-2 block text-sm text-gray-700"
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <NativeSelect value={filters.sortBy} onChange={(e) => handleFilterChange("sortBy", e.target.value)} aria-label="Trier par" selectSize="sm">
+                    <option value="deliveryDate">Date</option>
+                    <option value="totalCost">Montant</option>
+                    <option value="totalWeight">Poids</option>
+                    <option value="shipmentCount">Nombre de colis</option>
+                  </NativeSelect>
+                  <NativeSelect
+                    value={filters.sortOrder}
+                    onChange={(e) => handleFilterChange("sortOrder", e.target.value as "asc" | "desc")}
+                    aria-label="Ordre"
+                    selectSize="sm"
+                  >
+                    <option value="desc">Décroissant</option>
+                    <option value="asc">Croissant</option>
+                  </NativeSelect>
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold text-ink">Catégories</legend>
+                <div className="flex flex-wrap gap-2">
+                  {CATEGORIES.map((category) => {
+                    const on = filters.categories.includes(category);
+                    return (
+                      <button
+                        key={category}
+                        type="button"
+                        onClick={() => handleCategoryChange(category)}
+                        aria-pressed={on}
+                        className={cn(
+                          "rounded-full px-3 py-1.5 text-[13px] font-medium ring-1 ring-inset transition-colors",
+                          on ? "bg-brand-600 text-white ring-brand-600" : "bg-surface text-ink-2 ring-line-strong hover:bg-sunken"
+                        )}
                       >
                         {category}
-                      </label>
-                    </div>
-                  ))}
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Destinations
-                </label>
-                <div className="max-h-32 overflow-y-auto p-2 border border-gray-300 rounded-lg">
-                  {uniqueDestinations.slice(0, 10).map((destination) => (
-                    <div key={destination} className="flex items-center mb-1">
-                      <input
-                        type="checkbox"
-                        id={`destination-${destination}`}
-                        checked={filters.destinations.includes(destination)}
-                        onChange={() => handleDestinationChange(destination)}
-                        className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
-                      />
-                      <label
-                        htmlFor={`destination-${destination}`}
-                        className="ml-2 block text-sm text-gray-700"
+              </fieldset>
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold text-ink">Destinations</legend>
+                <div className="flex flex-wrap gap-2">
+                  {uniqueDestinations.slice(0, 10).map((destination) => {
+                    const on = filters.destinations.includes(destination);
+                    return (
+                      <button
+                        key={destination}
+                        type="button"
+                        onClick={() => handleDestinationChange(destination)}
+                        aria-pressed={on}
+                        title={destination}
+                        className={cn(
+                          "max-w-full truncate rounded-full px-3 py-1.5 text-[13px] font-medium ring-1 ring-inset transition-colors",
+                          on ? "bg-brand-600 text-white ring-brand-600" : "bg-surface text-ink-2 ring-line-strong hover:bg-sunken"
+                        )}
                       >
-                        {destination}
-                      </label>
-                    </div>
-                  ))}
+                        {destinationLabel(destination)}
+                      </button>
+                    );
+                  })}
                   {uniqueDestinations.length > 10 && (
-                    <div className="text-sm text-gray-500 mt-1">
-                      +{uniqueDestinations.length - 10} autres
-                    </div>
+                    <span className="text-[13px] text-ink-3">+{uniqueDestinations.length - 10} autres</span>
                   )}
                 </div>
-              </div>
+              </fieldset>
             </div>
-            <div className="mt-6">
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Type de graphique
-              </label>
-              <div className="flex flex-wrap gap-3">
-                <button
-                  onClick={() => handleDisplayOptionChange("chartType", "bar")}
-                  className={`px-3 py-1.5 rounded-lg flex items-center gap-1 ${
-                    displayOptions.chartType === "bar"
-                      ? "bg-blue-100 text-blue-700 border border-blue-300"
-                      : "bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200"
-                  }`}
-                >
-                  <BarChart3 size={16} />
-                  Barres
-                </button>
-                <button
-                  onClick={() => handleDisplayOptionChange("chartType", "line")}
-                  className={`px-3 py-1.5 rounded-lg flex items-center gap-1 ${
-                    displayOptions.chartType === "line"
-                      ? "bg-blue-100 text-blue-700 border border-blue-300"
-                      : "bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200"
-                  }`}
-                >
-                  {/* <Line size={16} /> */}
-                  Ligne
-                </button>
-                <button
-                  onClick={() => handleDisplayOptionChange("chartType", "pie")}
-                  className={`px-3 py-1.5 rounded-lg flex items-center gap-1 ${
-                    displayOptions.chartType === "pie"
-                      ? "bg-blue-100 text-blue-700 border border-blue-300"
-                      : "bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200"
-                  }`}
-                >
-                  <PieChart size={16} />
-                  Camembert
-                </button>
-                <button
-                  onClick={() =>
-                    handleDisplayOptionChange("chartType", "radar")
-                  }
-                  className={`px-3 py-1.5 rounded-lg flex items-center gap-1 ${
-                    displayOptions.chartType === "radar"
-                      ? "bg-blue-100 text-blue-700 border border-blue-300"
-                      : "bg-gray-100 text-gray-700 border border-gray-200 hover:bg-gray-200"
-                  }`}
-                >
-                  <TableProperties size={16} />
-                  Radar
-                </button>
-              </div>
-            </div>
-            <div className="mt-6 flex justify-end">
-              <button
-                onClick={resetFilters}
-                className="mr-3 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 focus:ring-2 focus:ring-blue-500"
-              >
+            <div className="mt-6 flex justify-end gap-2 border-t border-line pt-4">
+              <Button variant="ghost" onClick={resetFilters}>
                 Réinitialiser
-              </button>
-              <button
-                onClick={() => setIsFilterPanelOpen(false)}
-                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500"
-              >
-                Appliquer
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="mb-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <div className="bg-white overflow-hidden shadow rounded-lg border border-gray-200">
-            <div className="p-5">
-              <div className="flex items-center">
-                <div className="flex-shrink-0 bg-blue-100 rounded-md p-3">
-                  <Package className="h-6 w-6 text-blue-600" />
-                </div>
-                <div className="ml-5 w-0 flex-1">
-                  <dl>
-                    <dt className="text-sm font-medium text-gray-500 truncate">
-                      Total des colis
-                    </dt>
-                    <dd className="flex items-baseline">
-                      <div className="text-2xl font-semibold text-gray-900">
-                        {currentMonthStats.totalShipments}
-                      </div>
-                    </dd>
-                  </dl>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div className="bg-white overflow-hidden shadow rounded-lg border border-gray-200">
-            <div className="p-5">
-              <div className="flex items-center">
-                <div className="flex-shrink-0 bg-green-100 rounded-md p-3">
-                  <DollarSign className="h-6 w-6 text-green-600" />
-                </div>
-                <div className="ml-5 w-0 flex-1">
-                  <dl>
-                    <dt className="text-sm font-medium text-gray-500 truncate">
-                      Revenu total
-                    </dt>
-                    <dd className="flex items-baseline">
-                      <div className="text-2xl font-semibold text-gray-900">
-                        {formatCurrency.format(
-                          currentMonthStats.totalRevenue
-                        )}
-                      </div>
-                    </dd>
-                  </dl>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div className="bg-white overflow-hidden shadow rounded-lg border border-gray-200">
-            <div className="p-5">
-              <div className="flex items-center">
-                <div className="flex-shrink-0 bg-purple-100 rounded-md p-3">
-                  <Weight className="h-6 w-6 text-purple-600" />
-                </div>
-                <div className="ml-5 w-0 flex-1">
-                  <dl>
-                    <dt className="text-sm font-medium text-gray-500 truncate">
-                      Poids total
-                    </dt>
-                    <dd className="flex items-baseline">
-                      <div className="text-2xl font-semibold text-gray-900">
-                        {formatWeight(currentMonthStats.totalWeight)}
-                      </div>
-                      <div className="ml-2 text-sm text-gray-500">
-                        (moy.{" "}
-                        {formatWeight(currentMonthStats.avgShipmentWeight)}
-                        /colis)
-                      </div>
-                    </dd>
-                  </dl>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div className="bg-white overflow-hidden shadow rounded-lg border border-gray-200">
-            <div className="p-5">
-              <div className="flex items-center">
-                <div className="flex-shrink-0 bg-amber-100 rounded-md p-3">
-                  <MapPin className="h-6 w-6 text-amber-600" />
-                </div>
-                <div className="ml-5 w-0 flex-1">
-                  <dl>
-                    <dt className="text-sm font-medium text-gray-500 truncate">
-                      Destination principale
-                    </dt>
-                    <dd className="flex items-baseline">
-                      <div className="text-xl font-semibold text-gray-900 truncate max-w-full">
-                        {currentMonthStats.topDestination.name}
-                      </div>
-                    </dd>
-                    <dd className="text-sm text-gray-500">
-                      {currentMonthStats.topDestination.count} colis
-                    </dd>
-                  </dl>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="mb-8">
-          <div className="bg-white p-6 shadow rounded-lg border border-gray-200">
-            <div className="flex items-center justify-between mb-6">
-              <h3 className="text-lg font-medium text-gray-900">
-                REVENUS POUR LE MOIS DE {currentMonth.toUpperCase()}
-              </h3>
-              <div className="flex items-center">
-                <span className="text-sm text-gray-500 mr-2">
-                  {filteredBatches.length} lots •{" "}
-                  {format(parseISO(filters.dateRange.start), "dd/MM/yyyy")} -{" "}
-                  {format(parseISO(filters.dateRange.end), "dd/MM/yyyy")}
-                </span>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-              <div className="bg-gray-50 p-4 rounded-lg">
-                <h4 className="text-sm font-medium text-gray-500 mb-2">
-                  Revenus par frais de service
-                </h4>
-                <p className="text-2xl font-semibold text-gray-900">
-                  {formatCurrency.format(revenueBreakdown.serviceFeeRevenue)}
-                </p>
-              </div>
-              <div className="bg-gray-50 p-4 rounded-lg">
-                <h4 className="text-sm font-medium text-gray-500 mb-2">
-                  Revenus par livres
-                </h4>
-                <p className="text-2xl font-semibold text-gray-900">
-                  {formatCurrency.format(revenueBreakdown.bookRevenue)}
-                </p>
-              </div>
-              <div className="bg-gray-50 p-4 rounded-lg">
-                <h4 className="text-sm font-medium text-gray-500 mb-2">
-                  Revenus pour objets spéciaux [Téléphone, Ordinateur Portable, Starlink]
-                </h4>
-                <p className="text-2xl font-semibold text-gray-900">
-                  {formatCurrency.format(revenueBreakdown.specialItemsRevenue)}
-                </p>
-              </div>
-            </div>
-            <div className="h-64">
-              {displayOptions.chartType === "bar" && (
-                <Bar
-                  data={{
-                    labels: chartData.labels,
-                    datasets: [
-                      {
-                        label: "Colis livrés",
-                        data: chartData.data,
-                        backgroundColor: "rgba(59, 130, 246, 0.5)",
-                        borderColor: "rgba(59, 130, 246, 1)",
-                        borderWidth: 1,
-                      },
-                    ],
-                  }}
-                  options={{
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    scales: {
-                      x: {
-                        grid: { display: false },
-                      },
-                      y: {
-                        beginAtZero: true,
-                        title: { display: true, text: "Nombre de colis" },
-                      },
-                    },
-                    plugins: {
-                      legend: { display: false },
-                      tooltip: { mode: "index", intersect: false },
-                    },
-                  }}
-                />
-              )}
-              {displayOptions.chartType === "line" && (
-                <Line
-                  data={{
-                    labels: chartData.labels,
-                    datasets: [
-                      {
-                        label: "Revenue ($)",
-                        data: chartData.data,
-                        fill: true,
-                        backgroundColor: "rgba(59, 130, 246, 0.2)",
-                        borderColor: "rgb(59, 130, 246)",
-                        tension: 0.3,
-                      },
-                    ],
-                  }}
-                  options={{
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    scales: {
-                      x: { grid: { display: false } },
-                      y: {
-                        beginAtZero: true,
-                        title: { display: true, text: "$" },
-                      },
-                    },
-                    plugins: {
-                      legend: { position: "top" },
-                      tooltip: { mode: "index", intersect: false },
-                    },
-                  }}
-                />
-              )}
-              {displayOptions.chartType === "pie" && (
-                <Pie
-                  data={{
-                    labels: CATEGORIES,
-                    datasets: [
-                      {
-                        label: "Shipments by Category",
-                        data: CATEGORIES.map((category) =>
-                          filteredBatches.reduce(
-                            (sum, batch) =>
-                              sum +
-                              batch.shipments.filter(
-                                (s) => s.category === category
-                              ).length,
-                            0
-                          )
-                        ),
-                        backgroundColor: [
-                          "rgba(59, 130, 246, 0.6)",
-                          "rgba(16, 185, 129, 0.6)",
-                          "rgba(217, 119, 6, 0.6)",
-                          "rgba(220, 38, 38, 0.6)",
-                          "rgba(139, 92, 246, 0.6)",
-                        ],
-                        borderWidth: 1,
-                      },
-                    ],
-                  }}
-                  options={{
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { position: "right" } },
-                  }}
-                />
-              )}
-              {displayOptions.chartType === "radar" && (
-                <Radar
-                  data={{
-                    labels: [
-                      "Revenue (k$)",
-                      "Shipment Count",
-                      "Total Weight",
-                    ],
-                    datasets: [
-                      {
-                        label: "Performance",
-                        data: [
-                          currentMonthStats.totalRevenue / 1000,
-                          currentMonthStats.totalShipments / 10,
-                          currentMonthStats.totalWeight / 100,
-                        ],
-                        backgroundColor: "rgba(59, 130, 246, 0.3)",
-                        borderColor: "rgb(59, 130, 246)",
-                        pointBackgroundColor: "rgb(59, 130, 246)",
-                        pointBorderColor: "#fff",
-                        pointHoverBackgroundColor: "#fff",
-                        pointHoverBorderColor: "rgb(59, 130, 246)",
-                      },
-                    ],
-                  }}
-                  options={{
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    scales: {
-                      r: {
-                        beginAtZero: true,
-                        pointLabels: { font: { size: 12 } },
-                      },
-                    },
-                  }}
-                />
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="mb-8">
-          {filteredBatches.length === 0 ? (
-            <div className="bg-white rounded-lg shadow p-8 text-center">
-              <p className="text-lg text-gray-500">
-                Aucun lot livré dans cette période.
-              </p>
-              <button
-                onClick={resetFilters}
-                className="mt-4 px-4 py-2 text-sm font-medium text-blue-700 bg-blue-100 rounded-md hover:bg-blue-200"
-              >
-                Réinitialiser les filtres
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {filteredBatches.map((batch) => (
-                <BatchCard key={batch.id} batch={batch} />
-              ))}
-            </div>
-          )}
-        </div>
-
-        {isDetailModalOpen && selectedBatch && (
-          <div className="fixed inset-0 overflow-y-auto z-50">
-            <div className="flex items-center justify-center min-h-screen p-4">
-              <div
-                className="fixed inset-0 bg-gray-500 bg-opacity-75"
-                onClick={() => toggleDetailModal()}
-              ></div>
-              <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full">
-                <div className="p-6">
-                  <div className="flex justify-between items-start mb-6">
-                    <div>
-                      <h3 className="text-lg font-medium text-gray-900 flex items-center">
-                        <Truck className="mr-2 h-5 w-5 text-blue-600" />
-                        Détails du lot #{selectedBatch.id}
-                      </h3>
-                      <p className="mt-1 text-sm text-gray-500">
-                        Livré le{" "}
-                        {format(
-                          parseISO(selectedBatch.deliveryDate),
-                          "dd MMMM yyyy",
-                          { locale: fr }
-                        )}
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => toggleDetailModal()}
-                      className="text-gray-400 hover:text-gray-500"
-                    >
-                      <X size={24} />
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-                    <div className="bg-gray-50 p-4 rounded-lg">
-                      <h4 className="text-sm font-medium text-gray-500 mb-2">
-                        Informations
-                      </h4>
-                      <div className="space-y-2">
-                        <div className="flex justify-between">
-                          <span className="text-sm text-gray-500">
-                            Carrier:
-                          </span>
-                          <span className="text-sm font-medium">
-                            {selectedBatch.carrier}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-sm text-gray-500">Status:</span>
-                          <span className="text-sm font-medium px-2 py-0.5 rounded-full bg-green-100 text-green-800">
-                            {selectedBatch.status}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-sm text-gray-500">Owner:</span>
-                          <span className="text-sm font-medium">
-                            {selectedBatch.ownerId}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="bg-gray-50 p-4 rounded-lg">
-                      <h4 className="text-sm font-medium text-gray-500 mb-2">
-                        Metrics
-                      </h4>
-                      <div className="space-y-2">
-                        <div className="flex justify-between">
-                          <span className="text-sm text-gray-500">
-                            Shipments:
-                          </span>
-                          <span className="text-sm font-medium">
-                            {selectedBatch.shipments.length}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-sm text-gray-500">
-                            Total Weight:
-                          </span>
-                          <span className="text-sm font-medium">
-                            {formatWeight(selectedBatch.totalWeight)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-sm text-gray-500">
-                            Avg Weight:
-                          </span>
-                          <span className="text-sm font-medium">
-                            {formatWeight(
-                              selectedBatch.totalWeight /
-                                selectedBatch.shipments.length
-                            )}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="bg-gray-50 p-4 rounded-lg">
-                      <h4 className="text-sm font-medium text-gray-500 mb-2">
-                        Financials
-                      </h4>
-                      <div className="space-y-2">
-                        <div className="flex justify-between">
-                          <span className="text-sm text-gray-500">
-                            Shipping Cost:
-                          </span>
-                          <span className="text-sm font-medium">
-                            {formatCurrency.format(selectedBatch.shippingCost)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-sm text-gray-500">
-                            Service Fee:
-                          </span>
-                          <span className="text-sm font-medium">
-                            {formatCurrency.format(selectedBatch.serviceFee)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-sm text-gray-500">
-                            Total Cost:
-                          </span>
-                          <span className="text-sm font-medium">
-                            {formatCurrency.format(selectedBatch.totalCost)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="mb-6">
-                    <h4 className="text-sm font-medium text-gray-900 mb-3 flex items-center">
-                      <Package className="mr-2 h-4 w-4 text-blue-600" />
-                      Shipments ({selectedBatch.shipments.length})
-                    </h4>
-                    <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
-                      <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-gray-200">
-                          <thead className="bg-gray-50">
-                            <tr>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Tracking
-                              </th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Client
-                              </th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Destination
-                              </th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Category
-                              </th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Weight
-                              </th>
-                              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                Cost
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="bg-white divide-y divide-gray-200">
-                            {selectedBatch.shipments.map((shipment) => (
-                              <tr
-                                key={shipment.id}
-                                className="hover:bg-gray-50 cursor-pointer"
-                                onClick={() =>
-                                  navigate(`/shipment/${shipment.id}`)
-                                }
-                              >
-                                <td className="px-4 py-2 whitespace-nowrap text-sm font-medium text-blue-600">
-                                  {shipment.trackingNumber}
-                                </td>
-                                <td className="px-4 py-2 whitespace-nowrap">
-                                  <div className="text-sm font-medium text-gray-900">
-                                    {shipment.fullName}
-                                  </div>
-                                  <div className="text-xs text-gray-500">
-                                    {shipment.emailAdress}
-                                  </div>
-                                </td>
-                                <td className="px-4 py-2 whitespace-nowrap text-sm text-gray-500">
-                                  {shipment.destination}
-                                </td>
-                                <td className="px-4 py-2 whitespace-nowrap">
-                                  <span className="px-2 py-0.5 text-xs rounded-full bg-blue-100 text-blue-800">
-                                    {shipment.category}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-2 whitespace-nowrap text-sm text-gray-500">
-                                  {formatWeight(shipment.details.weight)}
-                                </td>
-                                <td className="px-4 py-2 whitespace-nowrap text-sm text-gray-500">
-                                  {formatCurrency.format(
-                                    shipment.details.shippingCost
-                                  )}
-                                  {shipment.details.isFixedRate
-                                    ? ` (Tarif fixe pour ${shipment.details.fixedRateCategory})`
-                                    : ` ($/lb)`}
-                                  {selectedBatch.shipments.length > 1 ? " + Frais de service unique" : ""}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex justify-end pt-4 border-t border-gray-200">
-                    <button
-                      onClick={() => toggleDetailModal()}
-                      className="px-4 py-2 bg-white border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 focus:ring-2 focus:ring-blue-500"
-                    >
-                      Fermer
-                    </button>
-                  </div>
-                </div>
-              </div>
+              </Button>
+              <Button onClick={() => setIsFilterPanelOpen(false)}>Fermer</Button>
             </div>
           </div>
         )}
       </div>
-      <style>{`
-        @keyframes slideIn {
-          from { opacity: 0; transform: translateY(20px); }
-          to { opacity: 1; transform: translateY(0); }
+
+      {/* KPIs */}
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Indicateurs">
+        {kpis.map((k, i) => (
+          <div key={k.label} className={cn("rounded-2xl p-5 ring-1 print-flat", i === 0 ? "bg-night text-white ring-night" : "bg-surface ring-line")}>
+            <p className={cn("text-[13.5px] font-medium", i === 0 ? "text-white/70" : "text-ink-3")}>{k.label}</p>
+            {loading ? (
+              <Skeleton className="mt-2 h-9 w-32" />
+            ) : (
+              <p className={cn("tnum mt-1.5 truncate text-[30px] leading-tight font-extrabold tracking-[-0.03em]", i === 0 ? "text-white" : "text-ink")}>
+                {k.value}
+              </p>
+            )}
+            <p className={cn("mt-1 truncate text-[13px]", i === 0 ? "text-white/60" : "text-ink-3")}>{loading ? " " : k.sub}</p>
+          </div>
+        ))}
+      </section>
+
+      <div className="grid items-start gap-6 xl:grid-cols-12">
+        {/* Revenue breakdown */}
+        <section className="rounded-2xl bg-surface p-5 ring-1 ring-line sm:p-6 xl:col-span-5 print-flat" aria-label="Répartition du revenu">
+          <h2 className="text-[17px] font-bold tracking-[-0.015em]">D'où vient le revenu</h2>
+          <p className="mt-1 text-[13.5px] text-ink-3">Un seul frais de service par livraison.</p>
+          <div className="mt-5 flex h-3 overflow-hidden rounded-full bg-sunken" aria-hidden="true">
+            {breakdownTotal > 0 &&
+              breakdown.map((b) => (
+                <div key={b.label} className={cn("h-full", b.color)} style={{ width: `${(b.value / breakdownTotal) * 100}%` }} />
+              ))}
+          </div>
+          <dl className="mt-5 space-y-3">
+            {breakdown.map((b) => (
+              <div key={b.label} className="flex items-center gap-3 text-[14px]">
+                <span className={cn("size-2.5 shrink-0 rounded-full", b.color)} aria-hidden="true" />
+                <dt className="flex-1 text-ink-2">{b.label}</dt>
+                <dd className="tnum font-semibold text-ink">{formatCurrency.format(b.value)}</dd>
+                <dd className="tnum w-12 text-right text-[13px] text-ink-3">
+                  {breakdownTotal > 0 ? `${Math.round((b.value / breakdownTotal) * 100)}%` : "—"}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        {/* Chart */}
+        <section className="rounded-2xl bg-surface p-5 ring-1 ring-line sm:p-6 xl:col-span-7 print-flat" aria-label="Graphique">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-[17px] font-bold tracking-[-0.015em]">
+              {displayOptions.chartType === "pie"
+                ? "Colis par catégorie"
+                : displayOptions.chartType === "radar"
+                  ? "Vue d'ensemble"
+                  : "Colis livrés par jour"}
+            </h2>
+            <Segmented<DisplayOptions["chartType"]>
+              size="sm"
+              label="Type de graphique"
+              value={displayOptions.chartType}
+              onChange={(v) => setDisplayOptions((p) => ({ ...p, chartType: v }))}
+              options={[
+                { value: "bar", label: "Barres" },
+                { value: "line", label: "Courbe" },
+                { value: "pie", label: "Catégories" },
+                { value: "radar", label: "Radar" },
+              ]}
+              className="print-hidden"
+            />
+          </div>
+          <div className="mt-5 h-64 sm:h-72">
+            {loading ? (
+              <Skeleton className="size-full rounded-xl" />
+            ) : (
+              <>
+                {displayOptions.chartType === "bar" && (
+                  <Bar
+                    data={{
+                      labels: chartData.labels,
+                      datasets: [{ label: "Colis livrés", data: chartData.data, backgroundColor: BRAND, borderRadius: 4, maxBarThickness: 22 }],
+                    }}
+                    options={{
+                      responsive: true,
+                      maintainAspectRatio: false,
+                      scales: {
+                        x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 12 } },
+                        y: { beginAtZero: true, ticks: { precision: 0 }, border: { display: false } },
+                      },
+                      plugins: { legend: { display: false }, tooltip: { mode: "index", intersect: false } },
+                    }}
+                  />
+                )}
+                {displayOptions.chartType === "line" && (
+                  <Line
+                    data={{
+                      labels: chartData.labels,
+                      datasets: [
+                        {
+                          label: "Colis livrés",
+                          data: chartData.data,
+                          fill: true,
+                          backgroundColor: "rgba(5, 113, 61, 0.08)",
+                          borderColor: BRAND,
+                          pointRadius: 0,
+                          pointHoverRadius: 4,
+                          tension: 0.35,
+                        },
+                      ],
+                    }}
+                    options={{
+                      responsive: true,
+                      maintainAspectRatio: false,
+                      scales: {
+                        x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 12 } },
+                        y: { beginAtZero: true, ticks: { precision: 0 }, border: { display: false } },
+                      },
+                      plugins: { legend: { display: false }, tooltip: { mode: "index", intersect: false } },
+                    }}
+                  />
+                )}
+                {displayOptions.chartType === "pie" && (
+                  <Pie
+                    data={{
+                      labels: CATEGORIES,
+                      datasets: [
+                        {
+                          label: "Colis par catégorie",
+                          data: CATEGORIES.map((category) =>
+                            filteredBatches.reduce((sum, batch) => sum + batch.shipments.filter((s) => s.category === category).length, 0)
+                          ),
+                          backgroundColor: [BRAND, SPARK, HARBOR, "#8c958f", "#74c597"],
+                          borderColor: "#ffffff",
+                          borderWidth: 2,
+                        },
+                      ],
+                    }}
+                    options={{
+                      responsive: true,
+                      maintainAspectRatio: false,
+                      plugins: { legend: { position: "right", labels: { usePointStyle: true, boxWidth: 8 } } },
+                    }}
+                  />
+                )}
+                {displayOptions.chartType === "radar" && (
+                  <Radar
+                    data={{
+                      labels: ["Revenu (k$)", "Colis (÷ 10)", "Poids (÷ 100 lbs)"],
+                      datasets: [
+                        {
+                          label: "Période",
+                          data: [
+                            currentMonthStats.totalRevenue / 1000,
+                            currentMonthStats.totalShipments / 10,
+                            currentMonthStats.totalWeight / 100,
+                          ],
+                          backgroundColor: "rgba(5, 113, 61, 0.15)",
+                          borderColor: BRAND,
+                          pointBackgroundColor: BRAND,
+                          pointBorderColor: "#fff",
+                        },
+                      ],
+                    }}
+                    options={{
+                      responsive: true,
+                      maintainAspectRatio: false,
+                      plugins: { legend: { display: false } },
+                      scales: { r: { beginAtZero: true, pointLabels: { font: { size: 12 } } } },
+                    }}
+                  />
+                )}
+              </>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* Deliveries */}
+      <section aria-label="Livraisons" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[19px] font-bold tracking-[-0.02em]">
+            Livraisons <span className="font-medium text-ink-3">({filteredBatches.length})</span>
+          </h2>
+          <Segmented<DisplayOptions["viewMode"]>
+            size="sm"
+            label="Affichage"
+            value={displayOptions.viewMode}
+            onChange={(v) => setDisplayOptions((p) => ({ ...p, viewMode: v }))}
+            options={[
+              { value: "cards", label: "Cartes", icon: LayoutGrid },
+              { value: "table", label: "Tableau", icon: Rows3 },
+            ]}
+            className="print-hidden"
+          />
+        </div>
+
+        {loading ? (
+          <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-44 rounded-2xl" />
+            ))}
+          </div>
+        ) : filteredBatches.length === 0 ? (
+          <div className="rounded-2xl bg-surface ring-1 ring-line">
+            <EmptyState
+              icon={Boxes}
+              title="Aucune livraison sur cette période"
+              description="Changez de période ou réinitialisez les filtres."
+              action={
+                <Button variant="secondary" size="sm" onClick={resetFilters}>
+                  Réinitialiser les filtres
+                </Button>
+              }
+            />
+          </div>
+        ) : displayOptions.viewMode === "cards" ? (
+          <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+            {filteredBatches.map((batch) => {
+              const client = batch.shipments[0];
+              return (
+                <li key={batch.id} className="flex flex-col rounded-2xl bg-surface ring-1 ring-line print-flat">
+                  <div className="flex items-start justify-between gap-3 px-5 pt-5">
+                    <div className="min-w-0">
+                      <p className="text-[13px] text-ink-3">Livraison #{batch.id}</p>
+                      <p className="truncate text-[16px] font-bold tracking-[-0.015em] text-ink">{client?.fullName || client?.userName || "Client"}</p>
+                    </div>
+                    <p className="tnum shrink-0 text-[20px] font-extrabold tracking-[-0.02em] text-ink">{formatCurrency.format(batch.totalCost)}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 px-5 pt-2 text-[13px] text-ink-3">
+                    <span className="flex items-center gap-1.5">
+                      <Calendar className="size-3.5" aria-hidden="true" />
+                      {batch.deliveryDate !== "N/A" ? format(parseISO(batch.deliveryDate), "d MMM yyyy", { locale: fr }) : "Date inconnue"}
+                    </span>
+                    <span>{batch.shipments.length} colis</span>
+                    <span>{formatWeight(batch.totalWeight)}</span>
+                  </div>
+                  <ul className="mt-4 space-y-1.5 border-t border-line px-5 py-4">
+                    {batch.shipments.slice(0, 3).map((s) => (
+                      <li key={s.id} className="flex items-center justify-between gap-3 text-[13.5px]">
+                        <TrackingNumber value={s.trackingNumber} size="sm" />
+                        <span className="tnum shrink-0 text-ink-3">{formatCurrency.format(s.details.shippingCost)}</span>
+                      </li>
+                    ))}
+                    {batch.shipments.length > 3 && <li className="text-[13px] text-ink-3">+ {batch.shipments.length - 3} autres colis</li>}
+                  </ul>
+                  <div className="mt-auto border-t border-line px-5 py-3 print-hidden">
+                    <Button variant="ghost" size="sm" className="-ml-2" onClick={() => toggleDetailModal(batch)}>
+                      Voir le détail
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <div className="overflow-x-auto rounded-2xl bg-surface ring-1 ring-line print-flat">
+            <table className="w-full min-w-[900px] text-left">
+              <thead>
+                <tr className="border-b border-line text-[12.5px] text-ink-3">
+                  <th scope="col" className="py-3 pr-3 pl-5 font-medium">Livraison</th>
+                  <th scope="col" className="px-3 py-3 font-medium">Date</th>
+                  <th scope="col" className="px-3 py-3 font-medium">Colis</th>
+                  <th scope="col" className="px-3 py-3 font-medium">Client</th>
+                  <th scope="col" className="px-3 py-3 font-medium">Catégorie</th>
+                  <th scope="col" className="px-3 py-3 text-right font-medium">Poids</th>
+                  <th scope="col" className="py-3 pr-5 pl-3 text-right font-medium">Transport</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {filteredBatches.flatMap((batch) =>
+                  batch.shipments.map((s, i) => (
+                    <tr key={`${batch.id}-${s.id}`} className="cursor-pointer transition-colors hover:bg-paper/60" onClick={() => navigate(`/shipment/${s.id}`)}>
+                      <td className="py-2.5 pr-3 pl-5 text-[13.5px] text-ink-3">{i === 0 ? `#${batch.id}` : ""}</td>
+                      <td className="px-3 py-2.5 text-[13.5px] whitespace-nowrap text-ink-3">{i === 0 ? batch.deliveryDate : ""}</td>
+                      <td className="px-3 py-2.5"><TrackingNumber value={s.trackingNumber} size="sm" /></td>
+                      <td className="max-w-[220px] truncate px-3 py-2.5 text-[13.5px] text-ink-2">{s.fullName}</td>
+                      <td className="px-3 py-2.5"><Badge size="sm">{s.category}</Badge></td>
+                      <td className="tnum px-3 py-2.5 text-right text-[13.5px] text-ink-2">{formatWeight(s.details.weight)}</td>
+                      <td className="tnum py-2.5 pr-5 pl-3 text-right text-[13.5px] font-semibold text-ink">{formatCurrency.format(s.details.shippingCost)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <Dialog
+        open={isDetailModalOpen && !!selectedBatch}
+        onClose={() => toggleDetailModal()}
+        size="xl"
+        icon={Boxes}
+        tone="brand"
+        title={selectedBatch ? `Livraison #${selectedBatch.id}` : ""}
+        description={
+          selectedBatch && selectedBatch.deliveryDate !== "N/A"
+            ? `Livrée le ${format(parseISO(selectedBatch.deliveryDate), "dd MMMM yyyy", { locale: fr })}`
+            : undefined
         }
-        .animate-slide-in {
-          animation: slideIn 0.5s ease-out;
+        footer={
+          <Button variant="secondary" onClick={() => toggleDetailModal()}>
+            Fermer
+          </Button>
         }
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        .animate-fadeIn {
-          animation: fadeIn 0.3s ease-out;
-        }
-      `}</style>
+      >
+        {selectedBatch && (
+          <div className="space-y-5">
+            <dl className="grid gap-3 sm:grid-cols-3">
+              {[
+                { label: "Colis", value: String(selectedBatch.shipments.length) },
+                { label: "Poids total", value: formatWeight(selectedBatch.totalWeight) },
+                { label: "Poids moyen", value: formatWeight(selectedBatch.totalWeight / Math.max(selectedBatch.shipments.length, 1)) },
+                { label: "Transport", value: formatCurrency.format(selectedBatch.shippingCost) },
+                { label: "Frais de service", value: formatCurrency.format(selectedBatch.serviceFee) },
+                { label: "Total", value: formatCurrency.format(selectedBatch.totalCost) },
+              ].map((m) => (
+                <div key={m.label} className="rounded-xl bg-paper px-4 py-3 ring-1 ring-line">
+                  <dt className="text-[12.5px] text-ink-3">{m.label}</dt>
+                  <dd className="tnum mt-0.5 text-[17px] font-bold text-ink">{m.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="text-[13px] text-ink-3">
+              Compte client : <span className="code-zero font-mono text-ink-2">{selectedBatch.ownerId}</span>
+            </p>
+            <div className="overflow-x-auto rounded-xl ring-1 ring-line">
+              <table className="w-full min-w-[640px] text-left">
+                <thead>
+                  <tr className="border-b border-line bg-paper/60 text-[12.5px] text-ink-3">
+                    <th scope="col" className="py-2.5 pr-3 pl-4 font-medium">Colis</th>
+                    <th scope="col" className="px-3 py-2.5 font-medium">Client</th>
+                    <th scope="col" className="px-3 py-2.5 font-medium">Destination</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">Poids</th>
+                    <th scope="col" className="py-2.5 pr-4 pl-3 text-right font-medium">Coût</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {selectedBatch.shipments.map((shipment) => (
+                    <tr key={shipment.id} className="cursor-pointer hover:bg-paper/60" onClick={() => navigate(`/shipment/${shipment.id}`)}>
+                      <td className="py-2.5 pr-3 pl-4"><TrackingNumber value={shipment.trackingNumber} size="sm" /></td>
+                      <td className="px-3 py-2.5">
+                        <p className="text-[13.5px] font-medium text-ink">{shipment.fullName}</p>
+                        <p className="text-[12px] text-ink-3">{shipment.emailAdress}</p>
+                      </td>
+                      <td className="px-3 py-2.5 text-[13.5px] text-ink-2">{destinationCity(shipment.destination)}</td>
+                      <td className="tnum px-3 py-2.5 text-right text-[13.5px] text-ink-2">{formatWeight(shipment.details.weight)}</td>
+                      <td className="tnum py-2.5 pr-4 pl-3 text-right text-[13.5px]">
+                        <span className="font-semibold text-ink">{formatCurrency.format(shipment.details.shippingCost)}</span>
+                        <span className="block text-[12px] text-ink-3">
+                          {shipment.details.isFixedRate ? `Prix fixe (${shipment.details.fixedRateCategory})` : "Au poids"}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      {!loading && filteredBatches.length > 0 && (
+        <p className="flex items-center gap-1.5 text-[12.5px] text-ink-4 print-hidden">
+          <X className="size-3" aria-hidden="true" />
+          Les montants sont recalculés avec les tarifs actuels des paramètres.
+        </p>
+      )}
     </div>
   );
 };

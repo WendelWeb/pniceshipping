@@ -1,547 +1,416 @@
-import { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Boxes, ChevronDown, ExternalLink, PackageX, Search, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
 import { getAllShipments, deleteShipmentById } from "@/utils/shipmentQueries";
-import { 
-  Package, MapPin, Barcode, User, Mail, Calendar, Clock, Search, 
-  Loader2, Trash2,  Filter, Eye, Sparkles, 
-  CheckCircle, XCircle, PackageX, ArrowUpDown
-} from "lucide-react";
 import { Shipment, StatusDates } from "@/types/shipment";
+import { useAdminCounts } from "@/admin/AdminCounts";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
+import { StatusBadge } from "@/components/ui/badge";
+import { TrackingNumber } from "@/components/ui/copy";
+import { Dialog } from "@/components/ui/dialog";
+import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
+import { STATUS, cleanStatusLabel, type StatusKey } from "@/lib/status";
+import { destinationCity, destinationLabel } from "@/lib/contact";
+import { dateShort, dateTime, hasWeight, plural, weight as fmtWeight } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-const statusColors: Record<string, { bg: string; badge: string; glow: string }> = {
-  "Recu📦": { bg: "bg-blue-500/10", badge: "bg-blue-500", glow: "shadow-blue-500/20" },
-  "En Transit✈️": { bg: "bg-yellow-500/10", badge: "bg-yellow-500", glow: "shadow-yellow-500/20" },
-  "Disponible🟢": { bg: "bg-green-500/10", badge: "bg-green-500", glow: "shadow-green-500/20" },
-  "Livré✅": { bg: "bg-gray-500/10", badge: "bg-gray-500", glow: "shadow-gray-500/20" },
-};
+const PAGE = 50;
 
 // Fonction pour récupérer la date de réception
 const getReceptionDate = (statusDates: StatusDates[]): string => {
   return statusDates?.length > 0 ? statusDates[0].date : "Non disponible";
 };
 
+type Filter = "" | StatusKey;
+
 const AllShipments = () => {
+  const { refresh: refreshCounts } = useAdminCounts();
   const [shipments, setShipments] = useState<Shipment[]>([]);
   const [searchTerm, setSearchTerm] = useState<string>("");
-  const [filterStatus, setFilterStatus] = useState<string>("");
+  const [filterStatus, setFilterStatus] = useState<Filter>("");
   const [shipmentToDelete, setShipmentToDelete] = useState<Shipment | null>(null);
   const [isDeleting, setIsDeleting] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [limit, setLimit] = useState(PAGE);
 
-  // Clear messages after 3 seconds
-  useEffect(() => {
-    let timeoutId: NodeJS.Timeout | null = null;
-    if (errorMessage || successMessage) {
-      timeoutId = setTimeout(() => {
-        setErrorMessage(null);
-        setSuccessMessage(null);
-      }, 3000);
+  const fetchShipments = async () => {
+    try {
+      setIsLoading(true);
+      setLoadError(false);
+      const data = await getAllShipments();
+      const formattedData: Shipment[] = data.map((item) => ({
+        id: item.id,
+        ownerId: item.ownerId,
+        fullName: item.fullName,
+        userName: item.userName,
+        category: item.category,
+        emailAdress: item.emailAdress,
+        trackingNumber: item.trackingNumber,
+        weight: item.weight,
+        status: item.status,
+        destination: item.destination,
+        estimatedDelivery: item.estimatedDelivery,
+        statusDates: (item.statusDates as StatusDates[]) || null,
+        phone: item.phone || "Non disponible",
+      }));
+      // most recent first
+      setShipments(formattedData.sort((a, b) => b.id - a.id));
+    } catch (err) {
+      console.error("Erreur lors du chargement des colis", err);
+      setLoadError(true);
+    } finally {
+      setIsLoading(false);
     }
-
-    return () => {
-      if (timeoutId) clearTimeout(timeoutId);
-    };
-  }, [errorMessage, successMessage]);
+  };
 
   useEffect(() => {
-    const fetchShipments = async () => {
-      try {
-        setIsLoading(true);
-        const data = await getAllShipments();
-
-        const formattedData: Shipment[] = data.map((item) => ({
-          id: item.id,
-          ownerId: item.ownerId,
-          fullName: item.fullName,
-          userName: item.userName,
-          category: item.category,
-          emailAdress: item.emailAdress,
-          trackingNumber: item.trackingNumber,
-          weight: item.weight,
-          status: item.status,
-          destination: item.destination,
-          estimatedDelivery: item.estimatedDelivery,
-          statusDates: item.statusDates as StatusDates[] || null,
-          phone: item.phone || "Non disponible",
-        }));
-
-        setShipments(formattedData);
-      } catch (err) {
-        console.error("Erreur lors du chargement des colis", err);
-        setErrorMessage("Impossible de charger les colis. Veuillez réessayer.");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchShipments();
+    void fetchShipments();
   }, []);
 
+  useEffect(() => setLimit(PAGE), [searchTerm, filterStatus]);
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { "": shipments.length };
+    (Object.keys(STATUS) as StatusKey[]).forEach((k) => (c[k] = shipments.filter((s) => s.status === STATUS[k]).length));
+    return c;
+  }, [shipments]);
+
   // Mise à jour de la logique de filtrage
+  const q = searchTerm.toLowerCase();
   const filteredShipments = shipments.filter(
     (shipment) =>
-      (shipment.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        shipment.emailAdress.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        shipment.trackingNumber.toLowerCase().includes(searchTerm.toLowerCase())) &&
-      (filterStatus ? shipment.status === filterStatus : true)
+      (shipment.fullName.toLowerCase().includes(q) ||
+        shipment.userName.toLowerCase().includes(q) ||
+        shipment.emailAdress.toLowerCase().includes(q) ||
+        shipment.trackingNumber.toLowerCase().includes(q)) &&
+      (filterStatus ? shipment.status === STATUS[filterStatus] : true)
   );
+  const shown = filteredShipments.slice(0, limit);
 
   // Fonction pour gérer la suppression
   const handleDelete = async (id: number) => {
     try {
       setIsDeleting(id);
       await deleteShipmentById(id);
-      
-      // Optimistic update
-      const updatedShipments = shipments.filter((shipment) => shipment.id !== id);
-      setShipments(updatedShipments);
-      
-      // Notification de succès
-      setSuccessMessage("Le colis a été supprimé avec succès.");
-      
+      setShipments((prev) => prev.filter((shipment) => shipment.id !== id));
+      toast.success("Colis supprimé", { description: shipmentToDelete?.trackingNumber });
       setShipmentToDelete(null);
+      void refreshCounts();
     } catch (err) {
       console.error("Erreur lors de la suppression", err);
-      
-      // Notification d'erreur
-      setErrorMessage("Impossible de supprimer le colis. Veuillez réessayer.");
+      toast.error("Le colis n'a pas été supprimé", { description: "Réessayez dans un instant." });
     } finally {
       setIsDeleting(null);
     }
   };
 
-  // Loader générique
-  const renderLoader = () => (
-    <motion.div 
-      className="flex flex-col justify-center items-center h-96 space-y-4"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.5 }}
-    >
-      <div className="relative">
-        <motion.div
-          animate={{ rotate: 360 }}
-          transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-        >
-          <Package className="h-12 w-12 text-blue-400" />
-        </motion.div>
-        <motion.div
-          className="absolute inset-0 border-2 border-blue-400/30 rounded-full"
-          animate={{ scale: [1, 1.2, 1] }}
-          transition={{ duration: 2, repeat: Infinity }}
-        />
-      </div>
-      <p className="text-gray-400 text-lg">Chargement des colis...</p>
-    </motion.div>
+  const History = ({ s }: { s: Shipment }) => (
+    <ol className="space-y-2.5">
+      {[...(s.statusDates ?? [])].reverse().map((entry, i) => (
+        <li key={i} className="flex gap-3 text-[13.5px]">
+          <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", i === 0 ? "bg-spark-500" : "bg-line-strong")} />
+          <div className="min-w-0">
+            <p className="font-semibold text-ink">
+              {cleanStatusLabel(entry.status)}
+              <span className="ml-2 font-normal text-ink-3">{dateTime(entry.date)}</span>
+            </p>
+            {entry.location && <p className="text-ink-3">{entry.location}</p>}
+          </div>
+        </li>
+      ))}
+    </ol>
   );
-
-  // Aucun résultat
-  const renderNoResults = () => (
-    <motion.div 
-      className="text-center py-16 bg-gray-900/30 backdrop-blur-sm border border-gray-700/50 rounded-2xl"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5 }}
-    >
-      <motion.div
-        animate={{ 
-          y: [0, -10, 0],
-          rotate: [0, 5, -5, 0]
-        }}
-        transition={{ 
-          duration: 3,
-          repeat: Infinity,
-          repeatDelay: 1
-        }}
-      >
-        <PackageX className="h-16 w-16 mx-auto text-gray-500 mb-4" />
-      </motion.div>
-      <p className="text-gray-300 text-xl mb-2">🔍 Aucun colis trouvé</p>
-      <p className="text-gray-500 text-sm">Essayez de modifier votre recherche ou filtre</p>
-    </motion.div>
-  );
-
-  // Rendu des notifications
-  const renderNotification = () => {
-    if (errorMessage) {
-      return (
-        <AnimatePresence>
-          <motion.div 
-            className="fixed top-6 left-1/2 transform -translate-x-1/2 z-50"
-            initial={{ opacity: 0, y: -50, scale: 0.8 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -50, scale: 0.8 }}
-            transition={{ type: "spring", stiffness: 300, damping: 20 }}
-          >
-            <div className="bg-red-900/90 backdrop-blur-sm border border-red-500/50 text-red-100 px-6 py-4 rounded-2xl shadow-xl flex items-center gap-3">
-              <XCircle className="h-6 w-6 text-red-400" />
-              <span className="font-medium">{errorMessage}</span>
-            </div>
-          </motion.div>
-        </AnimatePresence>
-      );
-    }
-
-    if (successMessage) {
-      return (
-        <AnimatePresence>
-          <motion.div 
-            className="fixed top-6 left-1/2 transform -translate-x-1/2 z-50"
-            initial={{ opacity: 0, y: -50, scale: 0.8 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -50, scale: 0.8 }}
-            transition={{ type: "spring", stiffness: 300, damping: 20 }}
-          >
-            <div className="bg-green-900/90 backdrop-blur-sm border border-green-500/50 text-green-100 px-6 py-4 rounded-2xl shadow-xl flex items-center gap-3">
-              <CheckCircle className="h-6 w-6 text-green-400" />
-              <span className="font-medium">{successMessage}</span>
-            </div>
-          </motion.div>
-        </AnimatePresence>
-      );
-    }
-
-    return null;
-  };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 px-4 py-8">
-      {/* Notifications */}
-      {renderNotification()}
+    <div className="space-y-6">
+      <PageHeader
+        icon={Boxes}
+        tone="ink"
+        title="Tous les colis"
+        description={isLoading ? "Chargement…" : `${plural(shipments.length, "colis", "colis")} enregistrés, du plus récent au plus ancien.`}
+      />
 
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6 }}
-        className="max-w-7xl mx-auto"
-      >
-        {/* Header */}
-        <motion.div 
-          className="flex items-center gap-4 mb-8"
-          initial={{ opacity: 0, x: -20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.2 }}
-        >
-          <div className="p-3 bg-blue-500/10 rounded-xl border border-blue-500/20">
-            <Eye className="w-8 h-8 text-blue-400" />
-          </div>
-          <div>
-            <h1 className="text-4xl font-bold text-white mb-2">
-              📦 Tous les Colis
-            </h1>
-            <p className="text-gray-400">
-              Gérez et visualisez tous vos envois en un seul endroit ✨
-            </p>
-          </div>
-        </motion.div>
-
-        {/* Search and Filter Bar */}
-        <motion.div 
-          className="bg-gray-900/50 backdrop-blur-sm border border-gray-700/50 rounded-2xl p-6 mb-8"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-        >
-          <div className="flex flex-col lg:flex-row gap-4">
-            {/* Search Input */}
-            <div className="relative flex-1">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                <Search className="h-5 w-5 text-gray-400" />
-              </div>
-              <motion.input
-                type="text"
-                className="block w-full pl-12 pr-4 py-3 bg-gray-800/50 border border-gray-600/50 rounded-xl text-white placeholder-gray-400 focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all duration-200"
-                placeholder="🔍 Rechercher par nom, email ou numéro de suivi..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                disabled={isLoading}
-                whileFocus={{ scale: 1.01 }}
-              />
-            </div>
-
-            {/* Filter Select */}
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                <Filter className="h-5 w-5 text-gray-400" />
-              </div>
-              <motion.select
-                className="block w-full pl-12 pr-8 py-3 bg-gray-800/50 border border-gray-600/50 rounded-xl text-white focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all duration-200 cursor-pointer"
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                disabled={isLoading}
-                whileFocus={{ scale: 1.01 }}
-              >
-                <option value="">📋 Tous les statuts</option>
-                <option value="Recu📦">📦 Reçu</option>
-                <option value="En Transit✈️">✈️ En Transit</option>
-                <option value="Disponible🟢">🟢 Disponible</option>
-                <option value="Livré✅">✅ Livré</option>
-              </motion.select>
-            </div>
-          </div>
-
-          {/* Results Counter */}
-          <motion.div 
-            className="mt-4 flex items-center gap-2 text-sm text-gray-400"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.4 }}
-          >
-            <ArrowUpDown className="w-4 h-4" />
-            <span>
-              {isLoading 
-                ? "Chargement..." 
-                : `${filteredShipments.length} colis trouvé${filteredShipments.length > 1 ? 's' : ''}`
-              }
-            </span>
-          </motion.div>
-        </motion.div>
-
-        {/* Content */}
-        <AnimatePresence mode="wait">
-          {isLoading ? (
-            renderLoader()
-          ) : filteredShipments.length > 0 ? (
-            <motion.div 
-              className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.4 }}
-            >
-              {filteredShipments.map((shipment, index) => (
-                <motion.div
-                  key={shipment.id}
-                  className={`bg-gray-900/50 backdrop-blur-sm border border-gray-700/50 rounded-2xl p-6 transition-all duration-300 hover:border-gray-600/50 relative overflow-hidden ${statusColors[shipment.status]?.glow} hover:shadow-lg`}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.1 }}
-                  whileHover={{ y: -4, scale: 1.02 }}
+      <div className="space-y-4">
+        <div className="w-full lg:max-w-md">
+          <Input
+            leading={<Search />}
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Nom, e-mail ou numéro de suivi"
+            aria-label="Rechercher un colis"
+            disabled={isLoading}
+            trailing={
+              searchTerm ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm("")}
+                  className="flex size-8 items-center justify-center rounded-md text-ink-3 hover:bg-sunken hover:text-ink"
+                  aria-label="Effacer la recherche"
                 >
-                  {/* Status Glow Effect */}
-                  <div className={`absolute inset-0 ${statusColors[shipment.status]?.bg} opacity-30 pointer-events-none`} />
-                  
-                  {/* Header */}
-                  <div className="flex items-center justify-between mb-4 relative z-10">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 bg-blue-500/10 rounded-lg">
-                        <User className="w-5 h-5 text-blue-400" />
-                      </div>
-                      <h2 className="text-xl font-bold text-white truncate">
-                        {shipment.fullName}
-                      </h2>
-                    </div>
-                    <motion.div
-                      className={`text-white px-3 py-1 rounded-full text-xs font-semibold ${statusColors[shipment.status]?.badge}`}
-                      whileHover={{ scale: 1.05 }}
-                    >
-                      {shipment.status}
-                    </motion.div>
-                  </div>
+                  <X className="size-4" />
+                </button>
+              ) : null
+            }
+          />
+        </div>
+        <Segmented<Filter>
+          label="Filtrer par étape"
+          value={filterStatus}
+          onChange={setFilterStatus}
+          options={[
+            { value: "", label: "Tous", count: counts[""] },
+            { value: "pending", label: "En attente", count: counts.pending },
+            { value: "received", label: "Reçus", count: counts.received },
+            { value: "transit", label: "En transit", count: counts.transit },
+            { value: "available", label: "Disponibles", count: counts.available },
+            { value: "delivered", label: "Livrés", count: counts.delivered },
+          ]}
+          className="w-fit max-w-full"
+        />
+      </div>
 
-                  {/* User Info */}
-                  <div className="space-y-3 mb-4 relative z-10">
-                    <div className="flex items-center text-gray-300 text-sm">
-                      <User className="h-4 w-4 text-blue-400 mr-3 flex-shrink-0" />
-                      <span className="truncate">@{shipment.userName}</span>
-                    </div>
-                    <div className="flex items-center text-gray-300 text-sm">
-                      <Mail className="h-4 w-4 text-green-400 mr-3 flex-shrink-0" />
-                      <span className="truncate">{shipment.emailAdress}</span>
-                    </div>
-                  </div>
-
-                  {/* Package Info */}
-                  <div className="space-y-3 mb-4 relative z-10">
-                    <div className="flex items-center text-gray-300 text-sm">
-                      <Barcode className="h-4 w-4 text-purple-400 mr-3 flex-shrink-0" />
-                      <span className="font-mono bg-gray-800/50 px-2 py-1 rounded text-xs">
-                        {shipment.trackingNumber}
-                      </span>
-                    </div>
-                    <div className="flex items-center text-gray-300 text-sm">
-                      <MapPin className="h-4 w-4 text-red-400 mr-3 flex-shrink-0" />
-                      <span className="truncate">{shipment.destination}</span>
-                    </div>
-                    <div className="flex items-center text-gray-300 text-sm">
-                      <Calendar className="h-4 w-4 text-yellow-400 mr-3 flex-shrink-0" />
-                      <span className="truncate">Reçu: {getReceptionDate(shipment.statusDates)}</span>
-                    </div>
-                    <div className="flex items-center text-gray-300 text-sm">
-                      <Clock className="h-4 w-4 text-orange-400 mr-3 flex-shrink-0" />
-                      <span className="truncate">Livraison: {shipment.estimatedDelivery}</span>
-                    </div>
-                    <div className="flex items-center text-gray-300 text-sm">
-                      <Package className="h-4 w-4 text-indigo-400 mr-3 flex-shrink-0" />
-                      <span>{shipment.weight} lbs</span>
-                    </div>
-                  </div>
-
-                  {/* Status History */}
-                  <div className="mb-4 relative z-10">
-                    <h3 className="text-sm font-semibold text-gray-200 mb-3 flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-yellow-400" />
-                      Historique des statuts
-                    </h3>
-                    <div className="bg-gray-800/30 rounded-xl p-3 max-h-32 overflow-y-auto custom-scrollbar">
-                      <div className="space-y-2">
-                        {shipment.statusDates?.map((entry, index) => (
-                          <motion.div 
-                            key={index} 
-                            className="flex justify-between items-start text-xs text-gray-400 border-b border-gray-700/30 pb-2 last:border-b-0"
-                            initial={{ opacity: 0, x: -10 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            transition={{ delay: index * 0.05 }}
-                          >
-                            <div className="flex-1 pr-2">
-                              <p className="text-gray-300 font-medium">{entry.status}</p>
-                              <p className="text-gray-500 text-xs">{entry.date}</p>
+      <div className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
+        {isLoading ? (
+          <ul className="divide-y divide-line">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <li key={i} className="flex items-center gap-4 px-5 py-4">
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="hidden h-4 w-48 md:block" />
+                <Skeleton className="ml-auto h-6 w-24 rounded-full" />
+              </li>
+            ))}
+          </ul>
+        ) : loadError ? (
+          <ErrorState title="Impossible de charger les colis" onRetry={() => void fetchShipments()} />
+        ) : filteredShipments.length === 0 ? (
+          <EmptyState
+            icon={PackageX}
+            title="Aucun colis trouvé"
+            description="Modifiez la recherche ou choisissez une autre étape."
+            action={
+              (searchTerm || filterStatus) && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setSearchTerm("");
+                    setFilterStatus("");
+                  }}
+                >
+                  Réinitialiser les filtres
+                </Button>
+              )
+            }
+          />
+        ) : (
+          <>
+            <div className="hidden overflow-x-auto xl:block">
+              <table className="w-full min-w-[980px] text-left">
+                <thead>
+                  <tr className="border-b border-line text-[12.5px] text-ink-3">
+                    <th scope="col" className="w-10 py-3 pl-4"><span className="sr-only">Historique</span></th>
+                    <th scope="col" className="py-3 pr-3 font-medium">Colis</th>
+                    <th scope="col" className="px-3 py-3 font-medium">Client</th>
+                    <th scope="col" className="px-3 py-3 font-medium">Étape</th>
+                    <th scope="col" className="px-3 py-3 font-medium">Retrait</th>
+                    <th scope="col" className="px-3 py-3 text-right font-medium">Poids</th>
+                    <th scope="col" className="px-3 py-3 font-medium">Créé le</th>
+                    <th scope="col" className="py-3 pr-5 pl-3 text-right font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {shown.map((shipment) => {
+                    const open = expanded === shipment.id;
+                    return (
+                      <Fragment key={shipment.id}>
+                        <tr className={cn("transition-colors", open ? "bg-paper/80" : "hover:bg-paper/60")}>
+                          <td className="py-3 pl-4">
+                            <button
+                              type="button"
+                              onClick={() => setExpanded(open ? null : shipment.id)}
+                              aria-expanded={open}
+                              aria-label={open ? "Masquer l'historique" : "Afficher l'historique"}
+                              className="flex size-8 items-center justify-center rounded-lg text-ink-3 hover:bg-sunken hover:text-ink"
+                            >
+                              <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
+                            </button>
+                          </td>
+                          <td className="max-w-[240px] py-3 pr-3">
+                            <TrackingNumber value={shipment.trackingNumber} copyable />
+                            <p className="truncate text-[12.5px] text-ink-3">
+                              #{shipment.id}, {shipment.category || "Standard"}
+                            </p>
+                          </td>
+                          <td className="max-w-[240px] px-3 py-3">
+                            <p className="truncate text-[14px] font-medium text-ink">{shipment.fullName || "—"}</p>
+                            <p className="truncate text-[12.5px] text-ink-3">{shipment.emailAdress}</p>
+                          </td>
+                          <td className="px-3 py-3">
+                            <StatusBadge status={shipment.status} size="sm" />
+                          </td>
+                          <td className="px-3 py-3 text-[14px] text-ink-2">{destinationCity(shipment.destination)}</td>
+                          <td className="tnum px-3 py-3 text-right text-[14px] text-ink-2">
+                            {hasWeight(shipment.weight) ? fmtWeight(shipment.weight) : "—"}
+                          </td>
+                          <td className="px-3 py-3 text-[13.5px] whitespace-nowrap text-ink-3">
+                            {dateShort(getReceptionDate(shipment.statusDates))}
+                          </td>
+                          <td className="py-3 pr-5 pl-3">
+                            <div className="flex justify-end gap-1">
+                              <Button asChild variant="ghost" size="icon-sm" title="Ouvrir la fiche">
+                                <Link to={`/shipment/${shipment.id}`} aria-label={`Ouvrir la fiche ${shipment.trackingNumber}`}>
+                                  <ExternalLink />
+                                </Link>
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                                onClick={() => setShipmentToDelete(shipment)}
+                                disabled={isDeleting === shipment.id}
+                                aria-label={`Supprimer ${shipment.trackingNumber}`}
+                                title="Supprimer"
+                              >
+                                <Trash2 />
+                              </Button>
                             </div>
-                            <span className="italic text-gray-500 text-xs text-right">
-                              {entry.location}
-                            </span>
-                          </motion.div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                          </td>
+                        </tr>
+                        {open && (
+                          <tr className="bg-paper/80">
+                            <td />
+                            <td colSpan={7} className="pr-5 pb-5">
+                              <div className="grid gap-6 rounded-xl bg-surface p-4 ring-1 ring-line md:grid-cols-[1fr_auto]">
+                                <History s={shipment} />
+                                <dl className="space-y-1 text-[13px] text-ink-3 md:text-right">
+                                  <div><dt className="inline">Utilisateur : </dt><dd className="inline text-ink-2">@{shipment.userName || "—"}</dd></div>
+                                  <div><dt className="inline">Point de retrait : </dt><dd className="inline text-ink-2">{destinationLabel(shipment.destination)}</dd></div>
+                                  <div><dt className="inline">Livraison estimée : </dt><dd className="inline text-ink-2">{dateShort(shipment.estimatedDelivery)}</dd></div>
+                                </dl>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
 
-                  {/* Delete Button */}
-                  <motion.button
-                    onClick={() => setShipmentToDelete(shipment)}
-                    disabled={isDeleting === shipment.id}
-                    className="flex items-center justify-center bg-gradient-to-r from-red-600 to-red-500 text-white px-4 py-3 rounded-xl hover:from-red-500 hover:to-red-400 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed w-full font-semibold relative z-10"
-                    whileHover={!isDeleting ? { scale: 1.02 } : {}}
-                    whileTap={!isDeleting ? { scale: 0.98 } : {}}
-                  >
-                    {isDeleting === shipment.id ? (
-                      <>
-                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        Suppression...
-                      </>
-                    ) : (
-                      <>
-                        <Trash2 className="h-4 w-4 mr-2" />
-                        🗑️ Supprimer
-                      </>
+            {/* Cards below xl */}
+            <ul className="divide-y divide-line xl:hidden">
+              {shown.map((shipment) => {
+                const open = expanded === shipment.id;
+                return (
+                  <li key={shipment.id} className="px-4 py-4 sm:px-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <TrackingNumber value={shipment.trackingNumber} copyable />
+                        <p className="truncate text-[13.5px] text-ink-2">{shipment.fullName}</p>
+                        <p className="truncate text-[12.5px] text-ink-3">{shipment.emailAdress}</p>
+                      </div>
+                      <StatusBadge status={shipment.status} size="sm" />
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-ink-3">
+                      <span>{destinationCity(shipment.destination)}</span>
+                      <span>{hasWeight(shipment.weight) ? fmtWeight(shipment.weight) : "Non pesé"}</span>
+                      <span>Créé le {dateShort(getReceptionDate(shipment.statusDates))}</span>
+                    </div>
+                    {open && (
+                      <div className="mt-3 rounded-xl bg-paper p-3 ring-1 ring-line">
+                        <History s={shipment} />
+                      </div>
                     )}
-                  </motion.button>
-                </motion.div>
-              ))}
-            </motion.div>
-          ) : (
-            renderNoResults()
-          )}
-        </AnimatePresence>
-      </motion.div>
+                    <div className="mt-3 flex gap-2">
+                      <Button size="sm" variant="secondary" onClick={() => setExpanded(open ? null : shipment.id)} aria-expanded={open}>
+                        <ChevronDown className={cn(open && "rotate-180")} />
+                        Historique
+                      </Button>
+                      <Button asChild size="sm" variant="secondary">
+                        <Link to={`/shipment/${shipment.id}`}>Ouvrir</Link>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger-soft"
+                        className="ml-auto"
+                        onClick={() => setShipmentToDelete(shipment)}
+                        aria-label={`Supprimer ${shipment.trackingNumber}`}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+
+            {filteredShipments.length > limit && (
+              <div className="flex flex-col items-center gap-2 border-t border-line p-4">
+                <p className="text-[13px] text-ink-3">
+                  {shown.length} affichés sur {filteredShipments.length}
+                </p>
+                <Button variant="secondary" size="sm" onClick={() => setLimit((l) => l + PAGE)}>
+                  Afficher {Math.min(PAGE, filteredShipments.length - limit)} de plus
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
       {/* Confirmation Modal */}
-      <AnimatePresence>
-        {shipmentToDelete && (
-          <motion.div 
-            className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setShipmentToDelete(null)}
-          >
-            <motion.div 
-              className="bg-gray-900 border border-gray-700/50 p-8 rounded-2xl shadow-2xl max-w-md w-full relative"
-              initial={{ scale: 0.8, opacity: 0, y: 20 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.8, opacity: 0, y: 20 }}
-              onClick={(e) => e.stopPropagation()}
+      <Dialog
+        open={!!shipmentToDelete}
+        onClose={() => isDeleting === null && setShipmentToDelete(null)}
+        dismissible={isDeleting === null}
+        icon={Trash2}
+        tone="danger"
+        title="Supprimer ce colis ?"
+        description="Le colis et son historique seront définitivement effacés. Cette action est irréversible."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShipmentToDelete(null)} disabled={isDeleting !== null}>
+              Annuler
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => shipmentToDelete && void handleDelete(shipmentToDelete.id)}
+              loading={isDeleting !== null}
+              loadingText="Suppression…"
             >
-              <div className="flex items-center mb-6">
-                <div className="p-3 bg-red-500/10 rounded-xl mr-4">
-                  <Trash2 className="h-8 w-8 text-red-400" />
-                </div>
-                <h2 className="text-2xl font-bold text-white">
-                  🗑️ Confirmer la suppression
-                </h2>
-              </div>
-              
-              <p className="mb-6 text-gray-300">
-                Êtes-vous sûr de vouloir supprimer ce colis ? Cette action est irréversible.
-              </p>
-              
-              <div className="bg-gray-800/50 border border-gray-700/50 p-4 rounded-xl mb-6 space-y-2">
-                <div className="grid grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <p className="text-gray-400">ID :</p>
-                    <p className="text-white font-semibold">{shipmentToDelete.id}</p>
-                  </div>
-                  <div>
-                    <p className="text-gray-400">Statut :</p>
-                    <p className="text-white font-semibold">{shipmentToDelete.status}</p>
-                  </div>
-                  <div className="col-span-2">
-                    <p className="text-gray-400">Nom :</p>
-                    <p className="text-white font-semibold">{shipmentToDelete.fullName}</p>
-                  </div>
-                  <div className="col-span-2">
-                    <p className="text-gray-400">Numéro de suivi :</p>
-                    <p className="text-white font-semibold font-mono text-xs bg-gray-700/50 px-2 py-1 rounded">
-                      {shipmentToDelete.trackingNumber}
-                    </p>
-                  </div>
-                  <div className="col-span-2">
-                    <p className="text-gray-400">Destination :</p>
-                    <p className="text-white font-semibold">{shipmentToDelete.destination}</p>
-                  </div>
-                </div>
-              </div>
-              
-              <div className="flex justify-end gap-4">
-                <motion.button
-                  onClick={() => setShipmentToDelete(null)}
-                  disabled={isDeleting === shipmentToDelete.id}
-                  className="bg-gray-700 text-gray-300 px-6 py-3 rounded-xl hover:bg-gray-600 transition-all duration-200 disabled:opacity-50 font-semibold"
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                >
-                  Annuler
-                </motion.button>
-                <motion.button
-                  onClick={() => handleDelete(shipmentToDelete.id)}
-                  disabled={isDeleting === shipmentToDelete.id}
-                  className="flex items-center bg-gradient-to-r from-red-600 to-red-500 text-white px-6 py-3 rounded-xl hover:from-red-500 hover:to-red-400 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
-                  whileHover={!isDeleting ? { scale: 1.02 } : {}}
-                  whileTap={!isDeleting ? { scale: 0.98 } : {}}
-                >
-                  {isDeleting === shipmentToDelete.id ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      Suppression...
-                    </>
-                  ) : (
-                    "Confirmer"
-                  )}
-                </motion.button>
-              </div>
-            </motion.div>
-          </motion.div>
+              Supprimer définitivement
+            </Button>
+          </>
+        }
+      >
+        {shipmentToDelete && (
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl bg-paper p-4 text-[14px] ring-1 ring-line">
+            <div className="col-span-2">
+              <dt className="text-[12.5px] text-ink-3">Numéro de suivi</dt>
+              <dd className="mt-0.5"><TrackingNumber value={shipmentToDelete.trackingNumber} /></dd>
+            </div>
+            <div>
+              <dt className="text-[12.5px] text-ink-3">Client</dt>
+              <dd className="mt-0.5 font-medium text-ink">{shipmentToDelete.fullName}</dd>
+            </div>
+            <div>
+              <dt className="text-[12.5px] text-ink-3">Étape</dt>
+              <dd className="mt-0.5"><StatusBadge status={shipmentToDelete.status} size="sm" /></dd>
+            </div>
+            <div className="col-span-2">
+              <dt className="text-[12.5px] text-ink-3">Point de retrait</dt>
+              <dd className="mt-0.5 font-medium text-ink">{destinationLabel(shipmentToDelete.destination)}</dd>
+            </div>
+          </dl>
         )}
-      </AnimatePresence>
-
-      {/* Custom Scrollbar Styles */}
-      <style jsx>{`
-        .custom-scrollbar::-webkit-scrollbar {
-          width: 4px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-track {
-          background: rgba(55, 65, 81, 0.3);
-          border-radius: 2px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: rgba(107, 114, 128, 0.5);
-          border-radius: 2px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-          background: rgba(107, 114, 128, 0.7);
-        }
-      `}</style>
+      </Dialog>
     </div>
   );
 };

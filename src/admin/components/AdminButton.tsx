@@ -1,33 +1,20 @@
-import { useUser } from "@clerk/clerk-react";
-import { isAdminEmail } from "../adminEmails"; // Assurez-vous que le chemin correspond à votre structure
 import { Link } from "react-router-dom";
-import Button from "@/components/Button"; // Votre composant Button personnalisé
+import { ShieldCheck } from "lucide-react";
+import { useIsAdmin } from "../adminEmails";
+import { Button } from "@/components/ui/button";
 
-const AdminButton = () => {
-  const { user, isSignedIn } = useUser();
-
-  // Si l'utilisateur n'est pas connecté, ne rien afficher
-  if (!isSignedIn) {
-    return null;
-  }
-
-  // Récupérer l'email principal de l'utilisateur
-  const userEmail = user?.emailAddresses?.[0]?.emailAddress || "";
-
-  // Vérifier si l'utilisateur est un administrateur
-  const isAdmin = isAdminEmail(userEmail);
-
-  // Retourner le bouton uniquement si l'utilisateur est admin
-  if (isAdmin) {
-    return (
+/** Shortcut to the back office, rendered only for admin accounts. */
+const AdminButton = ({ className }: { className?: string }) => {
+  const isAdmin = useIsAdmin();
+  if (!isAdmin) return null;
+  return (
+    <Button asChild variant="ghost" size="sm" className={className}>
       <Link to="/admin/dashboard">
-        <Button text="Admin" />
+        <ShieldCheck />
+        Administration
       </Link>
-    );
-  }
-
-  // Sinon, ne rien retourner
-  return null;
+    </Button>
+  );
 };
 
 export default AdminButton;

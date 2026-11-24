@@ -1,71 +1,37 @@
-import Button from "@/components/Button";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { useUser } from "@clerk/clerk-react";
+import { ArrowRight, BarChart3, Boxes, LayoutDashboard, PackagePlus, Settings, Truck, Users } from "lucide-react";
 import { useUserContext } from "@/contexts/UserContext";
-import { Users, Warehouse, Clock, Package, CheckCircle, Inbox, Plane, Plus, Sparkles, Settings } from "lucide-react";
-import { motion } from "framer-motion";
+import { useAdminCounts } from "./AdminCounts";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ui/badge";
+import { TrackingNumber } from "@/components/ui/copy";
+import { ErrorState, Skeleton } from "@/components/ui/feedback";
+import { STATUS_FLOW, type StatusKey } from "@/lib/status";
+import { destinationCity } from "@/lib/contact";
+import { cn } from "@/lib/utils";
 
-const cards = [
-  { 
-    title: "Tous les utilisateurs", 
-    icon: <Users className="w-10 h-10 text-blue-400" />, 
-    link: '/admin/all-users',
-    gradient: "from-blue-500/20 to-cyan-500/20",
-    glowColor: "shadow-blue-500/20"
-  },
-  { 
-    title: "Tous les colis", 
-    icon: <Package className="w-10 h-10 text-purple-400" />, 
-    link: '/admin/all-shipments',
-    gradient: "from-purple-500/20 to-pink-500/20",
-    glowColor: "shadow-purple-500/20"
-  },
-  { 
-    title: "Colis en attente ⏳", 
-    icon: <Clock className="w-10 h-10 text-amber-400" />, 
-    link: '/admin/pending-shipments',
-    gradient: "from-amber-500/20 to-orange-500/20",
-    glowColor: "shadow-amber-500/20"
-  },
-  { 
-    title: "Colis reçus 🏢", 
-    subtitle: "ᴾⁿⁱᶜᵉ ᴹⁱᵃᵐⁱ, ᶠᴸ ᵂᵃʳᵉʰᵒᵘˢᵉ",
-    icon: <Warehouse className="w-10 h-10 text-indigo-400" />, 
-    link: '/admin/received-shipments',
-    gradient: "from-indigo-500/20 to-purple-500/20",
-    glowColor: "shadow-indigo-500/20"
-  },
-  { 
-    title: "En transit ✈️", 
-    icon: <Plane className="w-10 h-10 text-emerald-400" />, 
-    link: '/admin/transit-shipments',
-    gradient: "from-emerald-500/20 to-teal-500/20",
-    glowColor: "shadow-emerald-500/20"
-  },
-  { 
-    title: "Colis disponibles 📦", 
-    icon: <Inbox className="w-10 h-10 text-yellow-400" />, 
-    link: '/admin/available-shipments',
-    gradient: "from-yellow-500/20 to-amber-500/20",
-    glowColor: "shadow-yellow-500/20"
-  },
-  {
-    title: "Colis livrés ✅",
-    icon: <CheckCircle className="w-10 h-10 text-green-400" />,
-    link: '/admin/delivered-shipments',
-    gradient: "from-green-500/20 to-emerald-500/20",
-    glowColor: "shadow-green-500/20"
-  },
-  {
-    title: "Paramètres ⚙️",
-    icon: <Settings className="w-10 h-10 text-cyan-400" />,
-    link: '/admin/settings',
-    gradient: "from-cyan-500/20 to-blue-500/20",
-    glowColor: "shadow-cyan-500/20"
-  },
+const STAGE_LINKS: Record<StatusKey, { to: string; hint: string }> = {
+  pending: { to: "/admin/pending-shipments", hint: "à peser et confirmer" },
+  received: { to: "/admin/received-shipments", hint: "à expédier vers Haïti" },
+  transit: { to: "/admin/transit-shipments", hint: "à rendre disponibles" },
+  available: { to: "/admin/available-shipments", hint: "à remettre aux clients" },
+  delivered: { to: "/admin/delivered-shipments", hint: "livrés au total" },
+};
+
+const SHORTCUTS = [
+  { to: "/admin/all-users", label: "Clients", text: "Comptes, colis par client", icon: Users },
+  { to: "/admin/all-shipments", label: "Tous les colis", text: "Recherche et suppression", icon: Boxes },
+  { to: "/admin/delivered-shipments", label: "Revenus", text: "Livraisons du mois, exports", icon: BarChart3 },
+  { to: "/admin/settings", label: "Paramètres", text: "Tarifs et prix fixes", icon: Settings },
 ];
 
 const AdminPage = () => {
   const { setUser } = useUserContext();
+  const { user } = useUser();
+  const { counts, rows, error, refresh } = useAdminCounts();
+  const navigate = useNavigate();
 
   const resetUserToBlank = {
     id: "",
@@ -78,220 +44,153 @@ const AdminPage = () => {
     lastActiveAt: "",
     phoneNumbers: [],
     banned: false,
-    twoFactorEnabled: false
+    twoFactorEnabled: false,
   };
 
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1,
-        delayChildren: 0.2
-      }
-    }
-  };
-
-  const itemVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: {
-        duration: 0.5,
-        ease: [0.25, 0.25, 0, 1]
-      }
-    }
-  };
-
-  const cardVariants = {
-    hidden: { opacity: 0, y: 30, scale: 0.9 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      scale: 1,
-      transition: {
-        duration: 0.6,
-        ease: [0.25, 0.25, 0, 1]
-      }
-    }
-  };
+  const today = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(
+    new Date()
+  );
+  const recent = rows ? [...rows].sort((a, b) => b.id - a.id).slice(0, 8) : null;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-gray-900 to-slate-800">
-      {/* Header Section */}
-      <motion.div 
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.25, 0.25, 0, 1] }}
-        className="relative"
-      >
-        {/* Background Glow */}
-        <div className="absolute inset-0 bg-gradient-to-r from-blue-500/5 via-purple-500/5 to-emerald-500/5 blur-3xl" />
-        
-        <div className="relative px-6 md:px-12 lg:px-20 py-12 md:py-16">
-          <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-6">
-            <motion.div
-              variants={itemVariants}
-              initial="hidden"
-              animate="visible"
-              className="space-y-3"
-            >
-              <div className="flex items-center gap-3">
-                <motion.div
-                  animate={{ 
-                    rotate: [0, 10, -10, 0],
-                    scale: [1, 1.1, 1]
-                  }}
-                  transition={{ 
-                    duration: 2,
-                    repeat: Infinity,
-                    repeatDelay: 3
-                  }}
-                >
-                  <Sparkles className="w-8 h-8 text-purple-400" />
-                </motion.div>
-                <h1 className="font-bold text-4xl md:text-5xl lg:text-6xl bg-gradient-to-r from-white via-gray-100 to-gray-300 bg-clip-text text-transparent">
-                  Admin Dashboard
-                </h1>
-              </div>
-              <p className="text-gray-400 text-lg md:text-xl max-w-2xl">
-                Gérez votre plateforme logistique avec style et efficacité 🚀
-              </p>
-            </motion.div>
-            
-            <motion.div
-              variants={itemVariants}
-              initial="hidden"
-              animate="visible"
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <Link 
-                to="/admin/add-shipment" 
-                onClick={() => setUser(resetUserToBlank)}
-                className="group"
-              >
-                <div className="relative">
-                  {/* Glow effect */}
-                  <div className="absolute -inset-1 bg-gradient-to-r from-blue-500 to-purple-500 rounded-xl blur opacity-25 group-hover:opacity-40 transition duration-300" />
-                  
-                  <div className="relative flex items-center gap-3 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white px-6 py-3 rounded-xl transition-all duration-300 shadow-lg">
-                    <motion.div
-                      whileHover={{ rotate: 90 }}
-                      transition={{ duration: 0.2 }}
-                    >
-                      <Plus className="w-5 h-5" />
-                    </motion.div>
-                    <Button text="Ajouter un colis" />
-                  </div>
-                </div>
+    <div className="space-y-8 lg:space-y-10">
+      <PageHeader
+        icon={LayoutDashboard}
+        meta={<span className="capitalize">{today}</span>}
+        title={user?.firstName ? `Bonjour ${user.firstName}` : "Vue d'ensemble"}
+        description="Où en sont les colis, étape par étape."
+        actions={
+          <>
+            <Button asChild variant="secondary">
+              <Link to="/admin/available-shipments">
+                <Truck />
+                Livrer des colis
               </Link>
-            </motion.div>
+            </Button>
+            <Button asChild>
+              <Link to="/admin/add-shipment" onClick={() => setUser(resetUserToBlank)}>
+                <PackagePlus />
+                Ajouter un colis
+              </Link>
+            </Button>
+          </>
+        }
+      />
+
+      {/* Pipeline */}
+      <section aria-label="Colis par étape">
+        {error && !counts ? (
+          <div className="rounded-2xl bg-surface ring-1 ring-line">
+            <ErrorState title="Les compteurs n'ont pas pu être chargés" onRetry={() => void refresh()} />
           </div>
-        </div>
-      </motion.div>
-
-      {/* Cards Grid */}
-      <motion.div 
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-        className="px-6 md:px-12 lg:px-20 pb-20"
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {cards.map((card, index) => (
-            <motion.div
-              key={index}
-              variants={cardVariants}
-              whileHover={{ 
-                scale: 1.02,
-                y: -5,
-                transition: { duration: 0.2 }
-              }}
-              whileTap={{ scale: 0.98 }}
-              className="group"
-            >
-              <Link to={card.link}>
-                <div className="relative h-full">
-                  {/* Card Background with Glow */}
-                  <div className={`absolute -inset-0.5 bg-gradient-to-r ${card.gradient} rounded-2xl blur opacity-0 group-hover:opacity-100 transition duration-500`} />
-                  
-                  <div className="relative h-full bg-gray-800/80 backdrop-blur-xl border border-gray-700/50 rounded-2xl p-6 transition-all duration-300 group-hover:border-gray-600/50 group-hover:shadow-2xl">
-                    {/* Icon Container */}
-                    <div className="flex items-start justify-between mb-4">
-                      <motion.div
-                        whileHover={{ 
-                          scale: 1.1,
-                          rotate: [0, -5, 5, 0]
-                        }}
-                        transition={{ duration: 0.3 }}
-                        className="p-3 bg-gray-700/50 rounded-xl group-hover:bg-gray-700/70 transition-colors duration-300"
+        ) : (
+          <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {STATUS_FLOW.map((stage) => {
+              const link = STAGE_LINKS[stage.key];
+              const value = counts?.[stage.key];
+              const Icon = stage.icon;
+              const actionable = stage.key !== "delivered" && (value ?? 0) > 0;
+              return (
+                <li key={stage.key}>
+                  <Link
+                    to={link.to}
+                    className={cn(
+                      "group flex h-full flex-col rounded-2xl p-5 ring-1 transition-[box-shadow,background-color] duration-200 hover:shadow-md",
+                      actionable ? "bg-surface ring-line" : "bg-surface/60 ring-line"
+                    )}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={cn(
+                          "tnum flex size-6 items-center justify-center rounded-full text-[12px] font-bold",
+                          actionable ? "bg-ink text-white" : "bg-sunken text-ink-3"
+                        )}
                       >
-                        {card.icon}
-                      </motion.div>
-                      
-                      <motion.div
-                        initial={{ opacity: 0, scale: 0 }}
-                        whileHover={{ opacity: 1, scale: 1 }}
-                        className="w-2 h-2 bg-gradient-to-r from-blue-400 to-purple-400 rounded-full"
-                      />
+                        {stage.step}
+                      </span>
+                      <Icon className="size-[18px] text-ink-4 transition-colors group-hover:text-ink-2" aria-hidden="true" />
                     </div>
+                    <p className="mt-5 text-[14.5px] font-semibold text-ink-2">{stage.label}</p>
+                    {value === undefined ? (
+                      <Skeleton className="mt-2 h-10 w-16" />
+                    ) : (
+                      <p className="tnum mt-1 text-[40px] leading-none font-extrabold tracking-[-0.04em] text-ink">{value}</p>
+                    )}
+                    <p className="mt-2 text-[13px] text-ink-3">{link.hint}</p>
+                    <span className="mt-auto flex items-center gap-1 pt-4 text-[13.5px] font-semibold text-brand-700 opacity-80 transition-opacity group-hover:opacity-100">
+                      Ouvrir
+                      <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
 
-                    {/* Content */}
-                    <div className="space-y-2">
-                      <h3 className="text-lg font-semibold text-gray-100 group-hover:text-white transition-colors duration-300 leading-tight">
-                        {card.title}
-                      </h3>
-                      
-                      {card.subtitle && (
-                        <p className="text-xs text-gray-500 font-mono tracking-wider">
-                          {card.subtitle}
-                        </p>
-                      )}
+      <div className="grid items-start gap-6 xl:grid-cols-12">
+        {/* Recent */}
+        <section className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line xl:col-span-8">
+          <div className="flex items-center justify-between gap-4 px-5 pt-5 pb-3 sm:px-6">
+            <h2 className="text-[17px] font-bold tracking-[-0.015em]">Derniers colis enregistrés</h2>
+            <Link to="/admin/all-shipments" className="text-[13.5px] font-semibold text-brand-700 hover:underline">
+              Tout voir
+            </Link>
+          </div>
+          {!recent ? (
+            <ul className="divide-y divide-line">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <li key={i} className="flex items-center gap-4 px-5 py-3.5 sm:px-6">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="ml-auto h-6 w-24 rounded-full" />
+                </li>
+              ))}
+            </ul>
+          ) : recent.length === 0 ? (
+            <p className="px-6 pb-6 text-[15px] text-ink-3">Aucun colis enregistré pour l'instant.</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {recent.map((s) => (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/shipment/${s.id}`)}
+                    className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 text-left transition-colors hover:bg-paper/70 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_7rem_auto] sm:px-6"
+                  >
+                    <div className="min-w-0">
+                      <TrackingNumber value={s.trackingNumber} />
+                      <p className="truncate text-[13px] text-ink-3">{s.fullName || s.userName}</p>
                     </div>
+                    <p className="hidden truncate text-[14px] text-ink-2 sm:block">{destinationCity(s.destination)}</p>
+                    <p className="hidden text-[13px] text-ink-3 sm:block">#{s.id}</p>
+                    <StatusBadge status={s.status} size="sm" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
-                    {/* Bottom Accent Line */}
-                    <motion.div
-                      className={`absolute bottom-0 left-0 h-1 bg-gradient-to-r ${card.gradient.replace(/\/20/g, '')} rounded-b-2xl`}
-                      initial={{ width: 0 }}
-                      whileHover={{ width: '100%' }}
-                      transition={{ duration: 0.3 }}
-                    />
-                  </div>
-                </div>
-              </Link>
-            </motion.div>
+        {/* Shortcuts */}
+        <section className="grid gap-3 sm:grid-cols-2 xl:col-span-4 xl:grid-cols-1" aria-label="Raccourcis">
+          {SHORTCUTS.map(({ to, label, text, icon: Icon }) => (
+            <Link
+              key={to}
+              to={to}
+              className="group flex items-center gap-4 rounded-2xl bg-surface p-4 ring-1 ring-line transition-shadow hover:shadow-md"
+            >
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-paper text-ink-2 ring-1 ring-line">
+                <Icon className="size-5" aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold text-ink">{label}</span>
+                <span className="block truncate text-[13.5px] text-ink-3">{text}</span>
+              </span>
+              <ArrowRight className="size-4 text-ink-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+            </Link>
           ))}
-        </div>
-      </motion.div>
-
-      {/* Floating Background Elements */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none">
-        <motion.div
-          animate={{
-            x: [0, 100, 0],
-            y: [0, -100, 0],
-          }}
-          transition={{
-            duration: 20,
-            repeat: Infinity,
-            ease: "linear"
-          }}
-          className="absolute top-1/4 left-1/4 w-64 h-64 bg-blue-500/5 rounded-full blur-3xl"
-        />
-        <motion.div
-          animate={{
-            x: [0, -100, 0],
-            y: [0, 100, 0],
-          }}
-          transition={{
-            duration: 25,
-            repeat: Infinity,
-            ease: "linear"
-          }}
-          className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-purple-500/5 rounded-full blur-3xl"
-        />
+        </section>
       </div>
     </div>
   );

@@ -1,11 +1,11 @@
 import "./app.css";
-import { BrowserRouter, useRoutes } from "react-router-dom";
-import Navbar from "./components/Navbar";
-// import { getAllShipments } from "./utils/shipmentQueries";
-// import { useEffect } from "react";
+import { useRoutes } from "react-router-dom";
+import { MotionConfig } from "framer-motion";
 import { UserProvider } from "./contexts/UserContext";
 import { SettingsProvider } from "./contexts/SettingsContext";
 import { routes } from "./router/routes"; // Importation des routes
+import { Toaster } from "@/components/ui/sonner";
+import { RouteEffects } from "@/components/layout/RouteEffects";
 // import AccountSuspended from "./pages/AccountSuspended";
 
 // ✅ SITE ACTIF - Page de suspension désactivée
@@ -18,38 +18,18 @@ const RouteRenderer = () => {
 };
 
 const App: React.FC = () => {
-  // useEffect(() => {
-  //   const fetchShipments = async () => {
-  //     try {
-  //       const response = await getAllShipments();
-  //       if (response.length === 0) {
-  //         console.log("No shipments found");
-  //       }
-  //       console.log(response);
-  //     } catch (err) {
-  //       console.log(err);
-  //       alert(err);
-  //     }
-  //   };
-
-  //   fetchShipments();
-  // }, []);
-
   // ✅ SITE ACTIF - Accès normal au site
   return (
-    <BrowserRouter>
-      <UserProvider>
-        <SettingsProvider autoRefreshInterval={30000}>
-          <div className="min-h-screen bg-gray-100">
-            <Navbar />
-            <main className="container py-8 pt-20">
-              <RouteRenderer />{" "}
-              {/* Utilisation du composant pour rendre les routes */}
-            </main>
-          </div>
-        </SettingsProvider>
-      </UserProvider>
-    </BrowserRouter>
+    <UserProvider>
+      <SettingsProvider autoRefreshInterval={30000}>
+        {/* Respects the operating system's "reduce motion" setting everywhere */}
+        <MotionConfig reducedMotion="user">
+          <RouteEffects />
+          <RouteRenderer />
+          <Toaster />
+        </MotionConfig>
+      </SettingsProvider>
+    </UserProvider>
   );
 
   // Pour bloquer le site, décommenter la ligne ci-dessous et commenter le return ci-dessus:

@@ -1,12 +1,33 @@
-import React, { useState, useEffect, useMemo } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import { 
-  Package, Search, ChevronDown, Calendar, MapPin, DollarSign, 
-  Truck, Download, AlertCircle, Clock, CheckCircle, ArrowLeft, RefreshCw, 
+import React, { Fragment, useState, useEffect, useMemo } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  ChevronDown,
+  CircleDollarSign,
+  Download,
+  ExternalLink,
+  PackageCheck,
+  PackagePlus,
+  PackageSearch,
+  RefreshCw,
+  Search,
+  Truck,
 } from "lucide-react";
 import { findByOwnerId } from "@/utils/shipmentQueries";
-import { Shipment } from "@/types/shipment"; // Import correct Shipment
-import { getShippingRate, SERVICE_FEE } from "../constants/shippingRates";
+import { Shipment } from "@/types/shipment";
+import { useSettings } from "@/contexts/SettingsContext";
+import { useUserContext } from "@/contexts/UserContext";
+import { PageHeader, StatCard } from "@/components/layout/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input, NativeSelect } from "@/components/ui/input";
+import { Avatar } from "@/components/ui/avatar";
+import { StatusBadge } from "@/components/ui/badge";
+import { CopyButton, TrackingNumber } from "@/components/ui/copy";
+import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
+import { MiniJourney } from "@/components/brand/Journey";
+import { STATUS, cleanStatusLabel } from "@/lib/status";
+import { destinationCity, destinationLabel } from "@/lib/contact";
+import { date, dateTime, hasWeight, money, plural, weight as fmtWeight } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 // Interface pour les options de tri
 interface SortOption {
@@ -17,118 +38,95 @@ interface SortOption {
 
 // Options de tri disponibles
 const SORT_OPTIONS: SortOption[] = [
-  { 
-    label: "Numéro de suivi (A-Z)", 
-    value: "tracking_asc", 
-    sortFn: (a, b) => a.trackingNumber.localeCompare(b.trackingNumber) 
+  { label: "Plus récents", value: "recent", sortFn: (a, b) => b.id - a.id },
+  { label: "Numéro de suivi (A-Z)", value: "tracking_asc", sortFn: (a, b) => a.trackingNumber.localeCompare(b.trackingNumber) },
+  { label: "Numéro de suivi (Z-A)", value: "tracking_desc", sortFn: (a, b) => b.trackingNumber.localeCompare(a.trackingNumber) },
+  { label: "Poids (croissant)", value: "weight_asc", sortFn: (a, b) => parseFloat(a.weight || "0") - parseFloat(b.weight || "0") },
+  { label: "Poids (décroissant)", value: "weight_desc", sortFn: (a, b) => parseFloat(b.weight || "0") - parseFloat(a.weight || "0") },
+  {
+    label: "Date estimée (plus récente)",
+    value: "delivery_newest",
+    sortFn: (a, b) => new Date(b.estimatedDelivery).getTime() - new Date(a.estimatedDelivery).getTime(),
   },
-  { 
-    label: "Numéro de suivi (Z-A)", 
-    value: "tracking_desc", 
-    sortFn: (a, b) => b.trackingNumber.localeCompare(a.trackingNumber) 
-  },
-  { 
-    label: "Poids (Croissant)", 
-    value: "weight_asc", 
-    sortFn: (a, b) => parseFloat(a.weight) - parseFloat(b.weight) 
-  },
-  { 
-    label: "Poids (Décroissant)", 
-    value: "weight_desc", 
-    sortFn: (a, b) => parseFloat(b.weight) - parseFloat(a.weight) 
-  },
-  { 
-    label: "Date estimée (Plus récente)", 
-    value: "delivery_newest", 
-    sortFn: (a, b) => new Date(b.estimatedDelivery).getTime() - new Date(a.estimatedDelivery).getTime() 
-  },
-  { 
-    label: "Date estimée (Plus ancienne)", 
-    value: "delivery_oldest", 
-    sortFn: (a, b) => new Date(a.estimatedDelivery).getTime() - new Date(b.estimatedDelivery).getTime() 
+  {
+    label: "Date estimée (plus ancienne)",
+    value: "delivery_oldest",
+    sortFn: (a, b) => new Date(a.estimatedDelivery).getTime() - new Date(b.estimatedDelivery).getTime(),
   },
 ];
 
-// Statuts avec icônes pour l'affichage
-const STATUS_ICONS: Record<string, React.ReactElement> = {
-  "Recu📦": <Package className="h-5 w-5 text-blue-500" />,
-  "En Transit✈️": <Truck className="h-5 w-5 text-yellow-500" />,
-  "Disponible🟢": <CheckCircle className="h-5 w-5 text-green-500" />,
-  "Livré✅": <CheckCircle className="h-5 w-5 text-purple-500" />,
-};
-
 const ClientShipments: React.FC = () => {
-  const { id: userId } = useParams<{ id: string }>(); 
+  const { id: userId } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { setUser } = useUserContext();
+  const { shippingRates, getRate, getSpecialItemPrice } = useSettings();
   const [shipments, setShipments] = useState<Shipment[]>([]);
-  const [userName, setUserName] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>("");
-  const [sortOption, setSortOption] = useState<string>("tracking_asc");
+  const [sortOption, setSortOption] = useState<string>("recent");
   const [expandedShipment, setExpandedShipment] = useState<number | null>(null);
 
-  // Valider userId et charger les colis
-  useEffect(() => {
-    const fetchShipments = async () => {
-      if (!userId || userId.trim() === "") {
-        console.warn("userId is undefined or empty");
-        setError("ID utilisateur manquant ou invalide. Veuillez revenir à la liste des utilisateurs.");
-        setLoading(false);
-        return;
+  const load = async () => {
+    if (!userId || userId.trim() === "") {
+      setError("Identifiant client manquant ou invalide. Revenez à la liste des clients.");
+      setLoading(false);
+      return;
+    }
+    try {
+      setLoading(true);
+      const data = await findByOwnerId(userId);
+      if (!Array.isArray(data)) {
+        throw new Error("La réponse de la base de données n'est pas un tableau de colis.");
       }
-
-      try {
-        setLoading(true);
-        console.log("Fetching shipments for userId:", userId);
-        const data = await findByOwnerId(userId);
-        console.log("API response:", data);
-
-        if (!Array.isArray(data)) {
-          throw new Error("La réponse de la base de données n'est pas un tableau de colis.");
-        }
-
-        setShipments(data); // TS2345 fixed by using correct Shipment
-        setUserName(data.length > 0 ? data[0].fullName : "Utilisateur inconnu");
-        setError(null);
-      } catch (err: any) {
-        console.error("Error fetching shipments:", err);
-        const errorMessage = err.message.includes("Failed to fetch")
-          ? "Impossible de se connecter au serveur. Veuillez vérifier votre connexion ou réessayer plus tard."
-          : err.message || "Erreur lors du chargement des colis. Veuillez réessayer.";
-        setError(errorMessage);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchShipments();
-  }, [userId]);
-
-  // Calculer le coût d'un colis
-  const calculateCost = (shipment: Shipment): number => {
-    const weight = parseFloat(shipment.weight) || 0;
-    const rate = getShippingRate(shipment.destination);
-    return SERVICE_FEE + weight * rate;
+      setShipments(data);
+      setError(null);
+    } catch (err: unknown) {
+      console.error("Error fetching shipments:", err);
+      const message = err instanceof Error ? err.message : "";
+      setError(
+        message.includes("Failed to fetch")
+          ? "Impossible de se connecter au serveur. Vérifiez votre connexion, puis réessayez."
+          : message || "Erreur lors du chargement des colis. Veuillez réessayer."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
-  // Calculer les statistiques des colis
-  const shipmentStats = useMemo(() => ({
-    total: shipments.length,
-    received: shipments.filter((s) => s.status === "Recu📦").length,
-    inTransit: shipments.filter((s) => s.status === "En Transit✈️").length,
-    available: shipments.filter((s) => s.status === "Disponible🟢").length,
-    delivered: shipments.filter((s) => s.status === "Livré✅").length,
-    totalCost: shipments.reduce((sum, s) => sum + calculateCost(s), 0).toFixed(2),
-  }), [shipments]);
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  // Same rule as the customer's own space: fixed price or weight × rate, plus the service fee
+  const calculateCost = (shipment: Shipment): { total: number; pending: boolean } => {
+    const special = getSpecialItemPrice(shipment.category);
+    if (special !== null) return { total: special + shippingRates.serviceFee, pending: false };
+    const weight = parseFloat(shipment.weight) || 0;
+    if (weight <= 0) return { total: 0, pending: true };
+    return { total: shippingRates.serviceFee + weight * getRate(shipment.destination), pending: false };
+  };
+
+  const client = shipments[0];
+  const stats = useMemo(
+    () => ({
+      total: shipments.length,
+      active: shipments.filter((s) => s.status !== STATUS.delivered).length,
+      available: shipments.filter((s) => s.status === STATUS.available).length,
+      delivered: shipments.filter((s) => s.status === STATUS.delivered).length,
+      totalCost: shipments.reduce((sum, s) => sum + calculateCost(s).total, 0),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shipments, shippingRates]
+  );
 
   // Filtrer et trier les colis
   const filteredShipments = useMemo(() => {
+    const q = searchTerm.toLowerCase();
     const filtered = shipments.filter((shipment) =>
-      [shipment.trackingNumber, shipment.fullName, shipment.destination]
-        .some((field) => field.toLowerCase().includes(searchTerm.toLowerCase()))
+      [shipment.trackingNumber, shipment.fullName, shipment.destination].some((field) => (field ?? "").toLowerCase().includes(q))
     );
-
     const sortFn = SORT_OPTIONS.find((opt) => opt.value === sortOption)?.sortFn;
     return sortFn ? [...filtered].sort(sortFn) : filtered;
   }, [shipments, searchTerm, sortOption]);
@@ -139,250 +137,281 @@ const ClientShipments: React.FC = () => {
     const rows = filteredShipments.map((s) => [
       s.trackingNumber,
       s.weight,
-      s.status,
-      s.destination,
-      calculateCost(s).toFixed(2),
+      cleanStatusLabel(s.status),
+      `"${s.destination}"`,
+      calculateCost(s).total.toFixed(2),
       new Date(s.estimatedDelivery).toLocaleDateString("fr-FR"),
     ]);
-    const csvContent = [
-      headers.join(","),
-      ...rows.map((row) => row.join(",")),
-    ].join("\n");
+    const csvContent = [headers.join(","), ...rows.map((row) => row.join(","))].join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `colis_${userName || userId || "unknown"}.csv`; // Fix TS2304
+    link.download = `colis_${client?.fullName || userId || "client"}.csv`;
     link.click();
   };
 
-  // Rafraîchir les données
-  const refreshShipments = async () => {
-    if (!userId) return; // Fix TS2304
-    try {
-      setLoading(true);
-      const data = await findByOwnerId(userId); // Fix TS2304
-      if (!Array.isArray(data)) {
-        throw new Error("La réponse de la base de données n'est pas un tableau de colis.");
-      }
-      setShipments(data); // TS2345 fixed by using correct Shipment
-      setUserName(data.length > 0 ? data[0].fullName : "Utilisateur inconnu");
-      setError(null);
-    } catch (err: any) {
-      setError(err.message || "Erreur lors du rafraîchissement des colis.");
-    } finally {
-      setLoading(false);
-    }
+  const addParcel = () => {
+    if (!client) return;
+    const [firstName, ...rest] = (client.fullName || "").split(" ");
+    setUser({
+      id: userId ?? "",
+      imageUrl: "",
+      emailAddresses: [{ emailAddress: client.emailAdress }],
+      firstName: firstName ?? "",
+      lastName: rest.join(" "),
+      username: client.userName ?? "",
+      createdAt: "",
+      lastActiveAt: "",
+      phoneNumbers: [],
+      banned: false,
+      twoFactorEnabled: false,
+    });
+    navigate("/admin/add-shipment");
   };
 
-  return (
-    <div className="container mx-auto px-4 py-8 bg-gray-50 min-h-screen">
-      {/* En-tête */}
-      <div className="mb-8">
-        <button
-          className="flex items-center text-blue-600 hover:text-blue-800 mb-4 transition"
-          onClick={() => navigate("/admin/all-users")}
-        >
-          <ArrowLeft className="h-5 w-5 mr-2" /> Retour à la liste des utilisateurs
-        </button>
-        <h1 className="text-3xl font-bold text-blue-600 mb-2 flex items-center">
-          <Package className="h-8 w-8 mr-2" />
-          <span className="relative group">
-            Colis de {userName || "Chargement..."}
-            {userId && (
-              <span className="absolute left-0 -bottom-8 hidden group-hover:block bg-gray-800 text-white text-xs rounded py-1 px-2">
-                ID: {userId}
-              </span>
-            )}
-          </span>
-        </h1>
-        <p className="text-gray-600">Visualisez et gérez les colis associés à cet utilisateur.</p>
-      </div>
+  const names = (client?.fullName || "").split(" ");
 
-      {/* Résumé des statistiques */}
-      {!loading && !error && shipments.length > 0 && (
-        <div className="mb-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <div className="bg-white p-4 rounded-lg shadow-sm flex items-center">
-            <Package className="h-6 w-6 text-blue-500 mr-3" />
-            <div>
-              <p className="text-sm text-gray-600">Total colis</p>
-              <p className="text-lg font-bold">{shipmentStats.total}</p>
-            </div>
-          </div>
-          <div className="bg-white p-4 rounded-lg shadow-sm flex items-center">
-            <Package className="h-6 w-6 text-blue-500 mr-3" />
-            <div>
-              <p className="text-sm text-gray-600">Reçus</p>
-              <p className="text-lg font-bold">{shipmentStats.received}</p>
-            </div>
-          </div>
-          <div className="bg-white p-4 rounded-lg shadow-sm flex items-center">
-            <Truck className="h-6 w-6 text-yellow-500 mr-3" />
-            <div>
-              <p className="text-sm text-gray-600">En transit</p>
-              <p className="text-lg font-bold">{shipmentStats.inTransit}</p>
-            </div>
-          </div>
-          <div className="bg-white p-4 rounded-lg shadow-sm flex items-center">
-            <CheckCircle className="h-6 w-6 text-green-500 mr-3" />
-            <div>
-              <p className="text-sm text-gray-600">Disponibles</p>
-              <p className="text-lg font-bold">{shipmentStats.available}</p>
-            </div>
-          </div>
-          <div className="bg-white p-4 rounded-lg shadow-sm flex items-center">
-            <CheckCircle className="h-6 w-6 text-purple-500 mr-3" />
-            <div>
-              <p className="text-sm text-gray-600">Livrés</p>
-              <p className="text-lg font-bold">{shipmentStats.delivered}</p>
-            </div>
-          </div>
-          <div className="bg-white p-4 rounded-lg shadow-sm flex items-center">
-            <DollarSign className="h-6 w-6 text-green-500 mr-3" />
-            <div>
-              <p className="text-sm text-gray-600">Coût total</p>
-              <p className="text-lg font-bold">{shipmentStats.totalCost} $</p>
-            </div>
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        back={{ to: "/admin/all-users", label: "Clients" }}
+        title={loading ? "Chargement…" : client?.fullName || "Client sans colis"}
+        description={
+          client ? (
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>{client.emailAdress}</span>
+              {client.userName && <span className="text-ink-4">@{client.userName}</span>}
+            </span>
+          ) : (
+            "Visualisez et gérez les colis associés à ce client."
+          )
+        }
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => void load()} disabled={loading || !userId}>
+              <RefreshCw className={cn(loading && "animate-spin")} />
+              Actualiser
+            </Button>
+            <Button variant="secondary" onClick={exportToCSV} disabled={shipments.length === 0 || !!error}>
+              <Download />
+              Export CSV
+            </Button>
+            {client && (
+              <Button onClick={addParcel}>
+                <PackagePlus />
+                Ajouter un colis
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {!loading && client && (
+        <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-surface p-4 ring-1 ring-line sm:p-5">
+          <Avatar firstName={names[0]} lastName={names.slice(1).join(" ")} seed={userId} size="lg" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] text-ink-3">Identifiant du compte</p>
+            <p className="flex items-center gap-1">
+              <span className="code-zero truncate font-mono text-[13.5px] text-ink-2">{userId}</span>
+              {userId && <CopyButton value={userId} size="sm" label="Copier l'identifiant" />}
+            </p>
           </div>
         </div>
       )}
 
-      {/* Barre de recherche et tri */}
-      <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
-        <div className="relative w-full md:w-2/3">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
-          <input
-            type="text"
-            className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            placeholder="Rechercher par numéro de suivi, nom ou destination..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-        <div className="relative w-full md:w-1/3">
-          <select
-            className="w-full py-2 pl-3 pr-10 text-gray-700 bg-white border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none"
-            value={sortOption}
-            onChange={(e) => setSortOption(e.target.value)}
-          >
-            {SORT_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="absolute right-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
-        </div>
+      {/* Résumé des statistiques */}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatCard label="Colis" value={loading ? "…" : stats.total} icon={PackageSearch} tone="ink" />
+        <StatCard label="En cours" value={loading ? "…" : stats.active} icon={Truck} tone="harbor" />
+        <StatCard
+          label="Prêts au retrait"
+          value={loading ? "…" : stats.available}
+          hint={stats.available > 0 ? "À remettre au client" : undefined}
+          icon={PackageCheck}
+          tone="brand"
+        />
+        <StatCard
+          label="Total des frais"
+          value={loading ? "…" : money(stats.totalCost)}
+          hint="Tarifs actuels"
+          icon={CircleDollarSign}
+          tone="spark"
+        />
       </div>
 
-      {/* Boutons d'action */}
-      <div className="mb-6 flex gap-4">
-        <button
-          className="flex items-center bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition disabled:bg-gray-400 disabled:cursor-not-allowed"
-          onClick={exportToCSV}
-          disabled={shipments.length === 0 || !!error}
-        >
-          <Download className="h-5 w-5 mr-2" /> Exporter en CSV
-        </button>
-        <button
-          className="flex items-center bg-gray-500 text-white px-4 py-2 rounded-lg hover:bg-gray-600 transition disabled:bg-gray-400 disabled:cursor-not-allowed"
-          onClick={refreshShipments}
-          disabled={loading || !userId}
-        >
-          <RefreshCw className={`h-5 w-5 mr-2 ${loading ? "animate-spin" : ""}`} /> Rafraîchir
-        </button>
+      {/* Barre de recherche et tri */}
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="flex-1 sm:max-w-md">
+          <Input
+            leading={<Search />}
+            placeholder="Numéro de suivi, nom ou destination"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            aria-label="Rechercher un colis"
+          />
+        </div>
+        <div className="sm:w-64">
+          <NativeSelect value={sortOption} onChange={(e) => setSortOption(e.target.value)} aria-label="Trier">
+            {SORT_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                Trier : {option.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
       </div>
 
       {/* Liste des colis */}
-      {loading ? (
-        <div className="space-y-4">
-          {[...Array(5)].map((_, i) => (
-            <div key={i} className="bg-white p-4 rounded-lg shadow-md animate-pulse">
-              <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
-                <div className="h-6 bg-gray-200 rounded"></div>
-                <div className="h-6 bg-gray-200 rounded"></div>
-                <div className="h-6 bg-gray-200 rounded"></div>
-                <div className="h-6 bg-gray-200 rounded"></div>
-                <div className="h-6 bg-gray-200 rounded"></div>
-                <div className="h-6 bg-gray-200 rounded"></div>
-              </div>
+      <div className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
+        {loading ? (
+          <ul className="divide-y divide-line">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <li key={i} className="flex items-center gap-4 px-5 py-4">
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="hidden h-4 w-32 md:block" />
+                <Skeleton className="ml-auto h-6 w-24 rounded-full" />
+              </li>
+            ))}
+          </ul>
+        ) : error ? (
+          <ErrorState title="Les colis de ce client n'ont pas pu être chargés" description={error} onRetry={() => void load()} />
+        ) : filteredShipments.length === 0 ? (
+          <EmptyState
+            icon={PackageSearch}
+            title={shipments.length === 0 ? "Ce client n'a aucun colis" : "Aucun colis ne correspond"}
+            description={shipments.length === 0 ? "Ses colis apparaîtront ici dès qu'ils seront enregistrés." : "Modifiez la recherche."}
+            action={
+              <Button asChild variant="secondary" size="sm">
+                <Link to="/admin/all-users">Retour aux clients</Link>
+              </Button>
+            }
+          />
+        ) : (
+          <>
+            <div className="hidden overflow-x-auto lg:block">
+              <table className="w-full min-w-[880px] text-left">
+                <thead>
+                  <tr className="border-b border-line text-[12.5px] text-ink-3">
+                    <th scope="col" className="w-10 py-3 pl-4"><span className="sr-only">Historique</span></th>
+                    <th scope="col" className="py-3 pr-3 font-medium">Colis</th>
+                    <th scope="col" className="px-3 py-3 font-medium">Étape</th>
+                    <th scope="col" className="px-3 py-3 font-medium">Retrait</th>
+                    <th scope="col" className="px-3 py-3 text-right font-medium">Poids</th>
+                    <th scope="col" className="px-3 py-3 text-right font-medium">Frais</th>
+                    <th scope="col" className="px-3 py-3 font-medium">Arrivée estimée</th>
+                    <th scope="col" className="w-12 py-3 pr-5"><span className="sr-only">Ouvrir</span></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {filteredShipments.map((shipment) => {
+                    const open = expandedShipment === shipment.id;
+                    const cost = calculateCost(shipment);
+                    return (
+                      <Fragment key={shipment.id}>
+                        <tr className={cn("transition-colors", open ? "bg-paper/80" : "hover:bg-paper/60")}>
+                          <td className="py-3 pl-4">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedShipment(open ? null : shipment.id)}
+                              aria-expanded={open}
+                              aria-label={open ? "Masquer l'historique" : "Afficher l'historique"}
+                              className="flex size-8 items-center justify-center rounded-lg text-ink-3 hover:bg-sunken hover:text-ink"
+                            >
+                              <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
+                            </button>
+                          </td>
+                          <td className="py-3 pr-3">
+                            <TrackingNumber value={shipment.trackingNumber} copyable />
+                            <p className="text-[12.5px] text-ink-3">{shipment.category || "Standard"}</p>
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="flex flex-col items-start gap-1.5">
+                              <StatusBadge status={shipment.status} size="sm" />
+                              <MiniJourney status={shipment.status} />
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 text-[14px] text-ink-2">{destinationCity(shipment.destination)}</td>
+                          <td className="tnum px-3 py-3 text-right text-[14px] text-ink-2">
+                            {hasWeight(shipment.weight) ? fmtWeight(shipment.weight) : "—"}
+                          </td>
+                          <td className="tnum px-3 py-3 text-right text-[14px] font-semibold text-ink">
+                            {cost.pending ? <span className="font-normal text-ink-4">À calculer</span> : money(cost.total)}
+                          </td>
+                          <td className="px-3 py-3 text-[13.5px] whitespace-nowrap text-ink-3">{date(shipment.estimatedDelivery)}</td>
+                          <td className="py-3 pr-5">
+                            <Button asChild variant="ghost" size="icon-sm" title="Ouvrir la fiche">
+                              <Link to={`/shipment/${shipment.id}`} aria-label={`Ouvrir la fiche ${shipment.trackingNumber}`}>
+                                <ExternalLink />
+                              </Link>
+                            </Button>
+                          </td>
+                        </tr>
+                        {open && (
+                          <tr className="bg-paper/80">
+                            <td />
+                            <td colSpan={7} className="pr-5 pb-5">
+                              <div className="rounded-xl bg-surface p-4 ring-1 ring-line">
+                                <p className="mb-3 text-[13px] text-ink-3">{destinationLabel(shipment.destination)}</p>
+                                <ol className="space-y-2.5">
+                                  {[...(shipment.statusDates ?? [])].reverse().map((status, index) => (
+                                    <li key={index} className="flex gap-3 text-[13.5px]">
+                                      <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", index === 0 ? "bg-spark-500" : "bg-line-strong")} />
+                                      <div>
+                                        <p className="font-semibold text-ink">
+                                          {cleanStatusLabel(status.status)}
+                                          <span className="ml-2 font-normal text-ink-3">{dateTime(status.date)}</span>
+                                        </p>
+                                        {status.location && <p className="text-ink-3">{status.location}</p>}
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ol>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          ))}
-        </div>
-      ) : error ? (
-        <div className="text-center text-red-500 flex items-center justify-center p-8 bg-white rounded-lg shadow-md">
-          <AlertCircle className="h-6 w-6 mr-2" /> {error}
-        </div>
-      ) : filteredShipments.length > 0 ? (
-        <div className="bg-white rounded-lg shadow-md overflow-hidden">
-          <div className="grid grid-cols-1 md:grid-cols-6 gap-4 p-4 font-semibold text-gray-700 border-b">
-            <div className="flex items-center">Numéro de suivi</div>
-            <div className="flex items-center">Poids</div>
-            <div className="flex items-center">Statut</div>
-            <div className="flex items-center">Destination</div>
-            <div className="flex items-center">Coût</div>
-            <div className="flex items-center">Date estimée</div>
-          </div>
-          {filteredShipments.map((shipment) => (
-            <div key={shipment.id} className="border-b last:border-b-0">
-              <div
-                className="grid grid-cols-1 md:grid-cols-6 gap-4 p-4 hover:bg-gray-50 cursor-pointer transition"
-                onClick={() => setExpandedShipment(expandedShipment === shipment.id ? null : shipment.id)}
-              >
-                <div className="flex items-center font-medium text-blue-600">
-                  {shipment.trackingNumber}
-                </div>
-                <div className="flex items-center">
-                  {shipment.weight} lbs
-                </div>
-                <div className="flex items-center">
-                  {STATUS_ICONS[shipment.status] || <Package className="h-5 w-5" />}
-                  <span className="ml-2">{shipment.status}</span>
-                </div>
-                <div className="flex items-center">
-                  <MapPin className="h-5 w-5 mr-2 text-gray-500" />
-                  {shipment.destination}
-                </div>
-                <div className="flex items-center">
-                  <DollarSign className="h-5 w-5 mr-2 text-green-500" />
-                  {calculateCost(shipment).toFixed(2)} $
-                </div>
-                <div className="flex items-center">
-                  <Calendar className="h-5 w-5 mr-2 text-gray-500" />
-                  {new Date(shipment.estimatedDelivery).toLocaleDateString("fr-FR")}
-                </div>
-              </div>
-              {/* Chronologie des statuts */}
-              {expandedShipment === shipment.id && (
-                <div className="p-4 bg-gray-100">
-                  <h4 className="font-semibold text-gray-700 mb-2">Historique des statuts</h4>
-                  <div className="space-y-4">
-                    {shipment.statusDates.map((status, index) => (
-                      <div key={index} className="flex items-start">
-                        <div className="flex-shrink-0">
-                          <Clock className="h-5 w-5 text-blue-500" />
-                        </div>
-                        <div className="ml-4">
-                          <p className="text-sm font-medium text-gray-900">
-                            {status.status} - {new Date(status.date).toLocaleDateString("fr-FR")}
+
+            <ul className="divide-y divide-line lg:hidden">
+              {filteredShipments.map((shipment) => {
+                const cost = calculateCost(shipment);
+                return (
+                  <li key={shipment.id}>
+                    <Link to={`/shipment/${shipment.id}`} className="block px-4 py-4 active:bg-paper sm:px-5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <TrackingNumber value={shipment.trackingNumber} />
+                          <p className="text-[12.5px] text-ink-3">
+                            {shipment.category || "Standard"}, {destinationCity(shipment.destination)}
                           </p>
-                          <p className="text-sm text-gray-500">{status.location}</p>
                         </div>
+                        <StatusBadge status={shipment.status} size="sm" />
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="bg-gray-100 rounded-lg p-8 text-center">
-          <h3 className="mt-2 text-lg font-medium text-gray-900">Aucun colis trouvé</h3>
-          <p className="mt-1 text-gray-500">
-            {userName ? `${userName} n'a aucun colis` : "Cet utilisateur n'a aucun colis"} ou aucun ne correspond à votre recherche.
-          </p>
-        </div>
-      )}
+                      <div className="mt-3 flex items-end justify-between gap-3">
+                        <MiniJourney status={shipment.status} />
+                        <p className="tnum text-right text-[14.5px] font-semibold text-ink">
+                          {cost.pending ? <span className="font-normal text-ink-4">À calculer</span> : money(cost.total)}
+                          <span className="block text-[12px] font-normal text-ink-3">
+                            {hasWeight(shipment.weight) ? fmtWeight(shipment.weight) : "Non pesé"}
+                          </span>
+                        </p>
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="border-t border-line px-5 py-3 text-[12.5px] text-ink-3">
+              {plural(filteredShipments.length, "colis", "colis")} affichés. Frais calculés avec les tarifs actuels des paramètres.
+            </p>
+          </>
+        )}
+      </div>
     </div>
   );
 };

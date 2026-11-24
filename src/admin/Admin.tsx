@@ -1,14 +1,25 @@
 import LoginPrompt from "@/pages/LoginPrompts";
 import { useUser } from "@clerk/clerk-react";
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { isAdminEmail } from "./adminEmails";
+import { AdminCountsProvider } from "./AdminCounts";
+import AdminLayout from "./AdminLayout";
+import { Spinner } from "@/components/ui/feedback";
 
+/** Admin guard: signed-in users whose primary email is in the admin list. */
 const Admin = () => {
-  const { isSignedIn } = useUser();
-  const { user } = useUser();
+  const { isLoaded, isSignedIn, user } = useUser();
+
+  if (!isLoaded) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-paper">
+        <Spinner label="Vérification de l'accès…" />
+      </div>
+    );
+  }
 
   if (!isSignedIn) {
-    return <LoginPrompt />;
+    return <LoginPrompt audience="admin" standalone />;
   }
 
   // Récupérer l'email principal de l'utilisateur
@@ -20,9 +31,9 @@ const Admin = () => {
   }
 
   return (
-    <>
-      <Outlet />
-    </>
+    <AdminCountsProvider>
+      <AdminLayout />
+    </AdminCountsProvider>
   );
 };
 

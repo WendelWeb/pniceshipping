@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { CheckCircle2, PackagePlus, PackageX, UserRoundSearch, XCircle } from "lucide-react";
 import { shipmentListing } from "../../../configs/schema.ts";
 import { db } from "../../../configs/index.ts";
 import { ShipmentFormData } from "@/types/shipment.ts";
@@ -8,317 +10,36 @@ import { useUserContext } from "@/contexts/UserContext.tsx";
 import shipmentDetails from "../../assets/shared/shipmentDetails.json";
 import InputField from "./InputField.tsx";
 import DropdownField from "./DropdownField.tsx";
-import IconField from "./IconField.tsx";
-import { Link } from "react-router-dom";
-import Button from "@/components/Button.tsx";
 import { findByTrackingNumber } from "@/utils/shipmentQueries.ts";
 import { sql } from "drizzle-orm";
 import { sendStatusEmail } from "@/services/emailServices.ts";
+import { useAdminCounts } from "@/admin/AdminCounts";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Dialog } from "@/components/ui/dialog";
+import { Avatar } from "@/components/ui/avatar";
+import { StatusBadge } from "@/components/ui/badge";
+import { TrackingNumber } from "@/components/ui/copy";
+import { Callout } from "@/components/ui/feedback";
+import { cleanStatusLabel } from "@/lib/status";
+import { destinationLabel } from "@/lib/contact";
+import { dateTime, weight as fmtWeight } from "@/lib/format";
 
-// Composant Loader
-const Loader = () => (
-  <div className="flex items-center justify-center space-x-2">
-    <div className="h-4 w-4 bg-white rounded-full animate-bounce"></div>
-    <div className="h-4 w-4 bg-white rounded-full animate-bounce delay-200"></div>
-    <div className="h-4 w-4 bg-white rounded-full animate-bounce delay-400"></div>
-  </div>
-);
-
-// Composant Modal de succès
-const ShipmentSuccessModal = ({
-  isTransfer,
-  shipmentData,
-  onClose,
-}: {
-  isTransfer: boolean;
-  shipmentData: any;
-  onClose: () => void;
-}) => {
-  return (
-    <div className="fixed inset-0 flex items-center justify-center bg-blue-600 bg-opacity-50 z-50">
-      <div className="bg-white rounded-lg p-6 w-[400px] md:w-[450px] shadow-2xl border-l-4 border-green-500 animate-fade-in">
-        <div className="flex items-center gap-2 mb-4">
-          <svg
-            className="w-6 h-6 text-green-500"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              d="M5 13l4 4L19 7"
-            />
-          </svg>
-          <h3 className="text-lg font-semibold">
-            {isTransfer
-              ? "Colis mis à jour avec succès ! ✅"
-              : "Colis enregistré avec succès ! 🎉"}
-          </h3>
-        </div>
-        {isTransfer ? (
-          <div className="text-sm text-gray-600 mb-4">
-            <p className="font-semibold">
-              Mise à jour d'un colis en attente ⏳ :
-            </p>
-            <ul className="list-disc pl-5 mt-2 space-y-2">
-              <li>
-                ✅ <span className="font-semibold">Requête confirmée</span> : La
-                requête de mise à jour a été validée par l'administrateur.
-              </li>
-              <li>
-                ✅{" "}
-                <span className="font-semibold">
-                  Conservation des informations du client initial
-                </span>{" "}
-                : Les données du propriétaire (Nom, Nom d'utilisateur, Email, ID
-                du propriétaire) ont été préservées.
-              </li>
-              <li>
-                ➡️{" "}
-                <span className="font-semibold">
-                  Mise à jour des paramètres du colis
-                </span>{" "}
-                : Les champs suivants ont été actualisés :
-                <ul className="list-circle pl-5 mt-1">
-                  <li>📦 Catégorie : {shipmentData.category}</li>
-                  <li>
-                    ⚖️ Poids : {shipmentData.weight || "Non spécifié"} lbs
-                  </li>
-                  <li>📍 Statut : {shipmentData.status}</li>
-                  <li>🌍 Destination : {shipmentData.destination}</li>
-                  <li>
-                    📅 Livraison estimée : {shipmentData.estimatedDelivery}
-                  </li>
-                  <li>📞 Téléphone : {shipmentData.phone || "Inconnu"}</li>
-                </ul>
-              </li>
-              <li>
-                📝{" "}
-                <span className="font-semibold">
-                  Ajout à l'historique des statuts
-                </span>{" "}
-                : Les nouvelles entrées ont été ajoutées à l'historique.
-              </li>
-            </ul>
-          </div>
-        ) : (
-          <p className="text-sm text-gray-600 mb-4">
-            🎉 Un nouveau colis avec le numéro de suivi{" "}
-            <span className="font-semibold">{shipmentData.trackingNumber}</span>{" "}
-            a été enregistré.
-          </p>
-        )}
-        <div className="space-y-2 text-sm bg-gray-50 p-4 rounded-md border border-gray-200">
-          <p>
-            <span className="font-semibold">Numéro de suivi :</span>{" "}
-            {shipmentData.trackingNumber}
-          </p>
-          <p>
-            <span className="font-semibold">Destinataire :</span>{" "}
-            {shipmentData.fullName}
-          </p>
-          <p>
-            <span className="font-semibold">Nom d'utilisateur :</span>{" "}
-            {shipmentData.userName}
-          </p>
-          <p>
-            <span className="font-semibold">Email :</span>{" "}
-            {shipmentData.emailAdress}
-          </p>
-          <p>
-            <span className="font-semibold">Téléphone :</span>{" "}
-            {shipmentData.phone || "Inconnu"}
-          </p>
-          <p>
-            <span className="font-semibold">Catégorie :</span>{" "}
-            {shipmentData.category}
-          </p>
-          <p>
-            <span className="font-semibold">Poids :</span>{" "}
-            {shipmentData.weight || "Non spécifié"} lbs
-          </p>
-          <p>
-            <span className="font-semibold">Statut :</span>{" "}
-            {shipmentData.status}
-          </p>
-          <p>
-            <span className="font-semibold">Destination :</span>{" "}
-            {shipmentData.destination}
-          </p>
-          <p>
-            <span className="font-semibold">Livraison estimée :</span>{" "}
-            {shipmentData.estimatedDelivery}
-          </p>
-          {shipmentData.statusDates && (
-            <div>
-              <span className="font-semibold">Historique des statuts :</span>
-              <ul className="list-disc pl-5 mt-1">
-                {shipmentData.statusDates.map((status: any, index: number) => (
-                  <li key={index}>
-                    {status.date} - {status.status} ({status.location})
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-        <button
-          onClick={onClose}
-          className="mt-4 w-full cursor-pointer bg-blue-500 text-white py-2 rounded hover:bg-blue-600 transition-colors"
-        >
-          Fermer
-        </button>
-      </div>
-    </div>
-  );
+/** French labels for the field definitions in shipmentDetails.json. */
+const LABELS: Record<string, { label: string; hint?: string }> = {
+  fullName: { label: "Nom complet" },
+  userName: { label: "Nom d'utilisateur" },
+  ownerId: { label: "Identifiant du compte", hint: "Rempli automatiquement depuis la fiche client." },
+  emailAdress: { label: "Adresse e-mail" },
+  trackingNumber: { label: "Numéro de suivi" },
+  category: { label: "Catégorie", hint: "Téléphone, ordinateur portable et Starlink sont facturés à prix fixe." },
+  weight: { label: "Poids" },
+  status: { label: "Étape" },
+  destination: { label: "Point de retrait" },
 };
 
-// Composant pour afficher l'erreur de colis existant
-const ShipmentErrorCard = ({
-  existingShipment,
-  onClose,
-}: {
-  existingShipment: any;
-  onClose: () => void;
-}) => {
-  return (
-    <div className="fixed inset-0 flex items-center justify-center bg-red-600 bg-opacity-50 z-50">
-      <div className="bg-white rounded-lg p-6 w-[400px] shadow-2xl border-l-4 border-red-500 animate-fade-in">
-        <div className="flex items-center gap-2 mb-4">
-          <svg
-            className="w-6 h-6 text-red-500"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-            />
-          </svg>
-          <h3 className="text-lg font-semibold text-red-600">
-            Colis déjà enregistré ! 🚫
-          </h3>
-        </div>
-        <p className="text-sm text-gray-600 mb-4">
-          Le colis avec le numéro de suivi{" "}
-          <span className="font-semibold">
-            {existingShipment.trackingNumber}
-          </span>{" "}
-          est déjà enregistré avec un statut autre qu'En attente⏳.
-        </p>
-        <div className="space-y-2 text-sm bg-gray-50 p-4 rounded-md border border-gray-200">
-          <p>
-            <span className="font-semibold">Destinataire :</span>{" "}
-            {existingShipment.fullName}
-          </p>
-          <p>
-            <span className="font-semibold">Nom d'utilisateur :</span>{" "}
-            {existingShipment.userName}
-          </p>
-          <p>
-            <span className="font-semibold">Email :</span>{" "}
-            {existingShipment.emailAdress}
-          </p>
-          <p>
-            <span className="font-semibold">Numéro de suivi :</span>{" "}
-            {existingShipment.trackingNumber}
-          </p>
-          <p>
-            <span className="font-semibold">Catégorie :</span>{" "}
-            {existingShipment.category}
-          </p>
-          <p>
-            <span className="font-semibold">Poids :</span>{" "}
-            {existingShipment.weight || "Non spécifié"} lbs
-          </p>
-          <p>
-            <span className="font-semibold">Statut :</span>{" "}
-            {existingShipment.status}
-          </p>
-          <p>
-            <span className="font-semibold">Destination :</span>{" "}
-            {existingShipment.destination}
-          </p>
-          <p>
-            <span className="font-semibold">Livraison estimée :</span>{" "}
-            {existingShipment.estimatedDelivery}
-          </p>
-          <p>
-            <span className="font-semibold">Téléphone :</span>{" "}
-            {existingShipment.phone || "Inconnu"}
-          </p>
-          {existingShipment.statusDates && (
-            <div>
-              <span className="font-semibold">Historique des statuts :</span>
-              <ul className="list-disc pl-5 mt-1">
-                {existingShipment.statusDates.map(
-                  (status: any, index: number) => (
-                    <li key={index}>
-                      {status.date} - {status.status} ({status.location})
-                    </li>
-                  )
-                )}
-              </ul>
-            </div>
-          )}
-        </div>
-        <button
-          onClick={onClose}
-          className="mt-4 w-full cursor-pointer bg-red-500 text-white py-2 rounded hover:bg-red-600 transition-colors"
-        >
-          Fermer
-        </button>
-      </div>
-    </div>
-  );
-};
-
-// Composant pour afficher l'erreur de données utilisateur
-const UserDataErrorCard = ({
-  onClose,
-  errorMessage,
-}: {
-  onClose: () => void;
-  errorMessage?: string;
-}) => {
-  return (
-    <div className="fixed inset-0 flex items-center justify-center bg-red-600 bg-opacity-50 z-50">
-      <div className="bg-white rounded-lg p-6 w-[400px] shadow-2xl border-l-4 border-red-500 animate-fade-in">
-        <div className="flex items-center gap-2 mb-4">
-          <svg
-            className="w-6 h-6 text-red-500"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-            />
-          </svg>
-          <h3 className="text-lg font-semibold text-red-600">Erreur ! 🚫</h3>
-        </div>
-        <p className="text-sm text-gray-600 mb-4">
-          {errorMessage ||
-            "Une erreur s'est produite. Veuillez vérifier les informations et réessayer."}
-        </p>
-        <button
-          onClick={onClose}
-          className="mt-4 w-full cursor-pointer bg-red-500 text-white py-2 rounded hover:bg-red-600 transition-colors"
-        >
-          Fermer
-        </button>
-      </div>
-    </div>
-  );
-};
+const CLIENT_FIELDS = ["fullName", "userName", "ownerId", "emailAdress"];
 
 // Fonction utilitaire pour déterminer la location basée sur le statut
 const getStatusLocation = (status: string, destination: string): string => {
@@ -336,34 +57,76 @@ const getStatusLocation = (status: string, destination: string): string => {
   }
 };
 
+function SummaryList({ data }: { data: any }) {
+  const rows = [
+    { label: "Destinataire", value: data.fullName },
+    { label: "Nom d'utilisateur", value: data.userName ? `@${data.userName}` : "—" },
+    { label: "E-mail", value: data.emailAdress },
+    { label: "Catégorie", value: data.category },
+    { label: "Poids", value: data.weight ? fmtWeight(data.weight) : "Non précisé" },
+    { label: "Point de retrait", value: destinationLabel(data.destination) },
+    { label: "Livraison estimée", value: data.estimatedDelivery },
+    { label: "Téléphone", value: data.phone || "Inconnu" },
+  ];
+  return (
+    <dl className="divide-y divide-line rounded-xl bg-paper px-4 ring-1 ring-line">
+      {rows.map((r) => (
+        <div key={r.label} className="flex justify-between gap-4 py-2.5 text-[14px]">
+          <dt className="shrink-0 text-ink-3">{r.label}</dt>
+          <dd className="min-w-0 text-right font-medium break-words text-ink">{r.value || "—"}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function HistoryList({ entries }: { entries: any[] }) {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  return (
+    <ol className="mt-4 space-y-2">
+      {[...entries].reverse().map((status: any, index: number) => (
+        <li key={index} className="flex gap-2.5 text-[13.5px]">
+          <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-line-strong" />
+          <span>
+            <span className="font-semibold text-ink">{cleanStatusLabel(status.status)}</span>
+            <span className="text-ink-3">
+              , {dateTime(status.date)}
+              {status.location ? `, ${status.location}` : ""}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 const AddShipment = () => {
   // Log pour utiliser sendStatusEmail (disponible pour usage futur)
   console.log("Email service available:", typeof sendStatusEmail);
 
   const [formKey, setFormKey] = useState(0);
   const { user } = useUserContext();
+  const { refresh: refreshCounts } = useAdminCounts();
   const [formData, setFormData] = useState<ShipmentFormData>({});
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [isTransfer, setIsTransfer] = useState(false);
   const [showErrorCard, setShowErrorCard] = useState(false);
   const [showUserDataErrorCard, setShowUserDataErrorCard] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | undefined>(
-    undefined
-  );
+  const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
   const [existingShipment, setExistingShipment] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [updatedShipmentData, setUpdatedShipmentData] = useState<any>(null);
+  const [savedShipmentData, setSavedShipmentData] = useState<any>(null);
 
   useEffect(() => {
     const initialFormData: ShipmentFormData = {};
     shipmentDetails.shipmentDetails.forEach((item: ShipmentFormItem) => {
       const defaultValue = defaultValues(item.label);
       initialFormData[item.name as keyof ShipmentFormData] =
-        item.fieldType === "number"
-          ? parseFloat(defaultValue) || 0
-          : defaultValue;
+        item.fieldType === "number" ? parseFloat(defaultValue) || 0 : defaultValue;
     });
     setFormData(initialFormData);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleInputChange = (name: string, value: any) => {
@@ -385,16 +148,13 @@ const AddShipment = () => {
     shipmentDetails.shipmentDetails.forEach((item: ShipmentFormItem) => {
       const defaultValue = defaultValues(item.label);
       initialFormData[item.name as keyof ShipmentFormData] =
-        item.fieldType === "number"
-          ? parseFloat(defaultValue) || 0
-          : defaultValue;
+        item.fieldType === "number" ? parseFloat(defaultValue) || 0 : defaultValue;
     });
     setFormData(initialFormData);
     setShowErrorCard(false);
     setShowUserDataErrorCard(false);
     setErrorMessage(undefined);
     setExistingShipment(null);
-    setUpdatedShipmentData(null);
     setIsTransfer(false);
   };
 
@@ -404,22 +164,16 @@ const AddShipment = () => {
     userEmail: string,
     packageId: string
   ): Promise<boolean> => {
-    // Log pour utiliser les paramètres (disponibles pour usage futur)
     console.log("Email params:", { status, userName, userEmail, packageId });
-
     // 🚫 ENVOI D'EMAIL TEMPORAIREMENT DÉSACTIVÉ
     // try {
     //   await sendStatusEmail(status, userName, userEmail, packageId);
-    //   console.log(`✅ Email envoyé avec succès pour le statut ${status} à ${userEmail}`);
     //   return true;
     // } catch (error: any) {
-    //   console.error("⚠️ Erreur lors de l'envoi de l'email (le colis sera tout de même enregistré) :", error.message);
-    //   // On ne bloque plus le processus, on retourne true pour continuer
+    //   console.error("⚠️ Erreur lors de l'envoi de l'email :", error.message);
     //   return true;
     // }
-    console.log(
-      `📧 Email désactivé temporairement - Migration en cours (${status} pour ${userEmail})`
-    );
+    console.log(`📧 Email désactivé temporairement - Migration en cours (${status} pour ${userEmail})`);
     return true;
   };
 
@@ -429,11 +183,11 @@ const AddShipment = () => {
 
     try {
       if (!user?.id || !formData.emailAdress) {
-        console.error("Données utilisateur manquantes :", {
+        console.error("Données utilisateur manquantes :", {
           userId: user?.id,
           email: formData.emailAdress,
         });
-        setErrorMessage("Données utilisateur manquantes (ID ou email).");
+        setErrorMessage("Aucun client sélectionné, ou adresse e-mail manquante. Choisissez un client dans la liste.");
         setShowUserDataErrorCard(true);
         setLoading(false);
         return;
@@ -441,7 +195,7 @@ const AddShipment = () => {
 
       const trackingNumber = String(formData.trackingNumber || "");
       const existingShipments = await findByTrackingNumber(trackingNumber);
-      console.log("Résultat de findByTrackingNumber :", existingShipments);
+      console.log("Résultat de findByTrackingNumber :", existingShipments);
 
       let emailSent = false;
       console.log(emailSent);
@@ -458,8 +212,7 @@ const AddShipment = () => {
 
           // Choisir le trackingNumber le plus long
           const selectedTrackingNumber =
-            (formData.trackingNumber?.length || 0) >=
-            (shipment.trackingNumber?.length || 0)
+            (formData.trackingNumber?.length || 0) >= (shipment.trackingNumber?.length || 0)
               ? formData.trackingNumber
               : shipment.trackingNumber;
 
@@ -479,36 +232,23 @@ const AddShipment = () => {
 
           // Valider le statut
           if (!shipmentData.status || shipmentData.status.trim() === "") {
-            console.error(
-              "Statut invalide pour le transfert :",
-              shipmentData.status
-            );
-            setErrorMessage("Le statut du colis est requis pour le transfert.");
+            console.error("Statut invalide pour le transfert :", shipmentData.status);
+            setErrorMessage("L'étape du colis est requise pour le transfert.");
             setShowUserDataErrorCard(true);
             setLoading(false);
             return;
           }
 
-          // Tentative d'envoi d'email (n'arrête pas le processus en cas d'échec)
-          emailSent = await sendEmailByStatus(
-            shipmentData.status,
-            recipientName,
-            emailRecipient,
-            shipmentData.trackingNumber
-          );
+          emailSent = await sendEmailByStatus(shipmentData.status, recipientName, emailRecipient, shipmentData.trackingNumber);
 
-          console.log("Données de mise à jour pour le colis :", shipmentData);
+          console.log("Données de mise à jour pour le colis :", shipmentData);
 
           // Préparer les nouvelles entrées pour statusDates
           const now = new Date();
           const formattedDate = now.toISOString().split("T")[0];
-          const formattedTime = now.toLocaleTimeString("fr-FR", {
-            hour12: false,
-          });
+          const formattedTime = now.toLocaleTimeString("fr-FR", { hour12: false });
           const statusDates = [
-            ...(Array.isArray(shipment.statusDates)
-              ? shipment.statusDates
-              : []),
+            ...(Array.isArray(shipment.statusDates) ? shipment.statusDates : []),
             {
               date: `${formattedDate} ${formattedTime}`,
               status: "✔️Confimée",
@@ -517,10 +257,7 @@ const AddShipment = () => {
             {
               date: `${formattedDate} ${formattedTime}`,
               status: shipmentData.status,
-              location: getStatusLocation(
-                shipmentData.status,
-                shipmentData.destination
-              ),
+              location: getStatusLocation(shipmentData.status, shipmentData.destination),
             },
           ];
 
@@ -528,11 +265,9 @@ const AddShipment = () => {
           await db
             .update(shipmentListing)
             .set({ ...shipmentData, statusDates })
-            .where(
-              sql`${shipmentListing.trackingNumber} = ${shipment.trackingNumber}`
-            );
+            .where(sql`${shipmentListing.trackingNumber} = ${shipment.trackingNumber}`);
 
-          console.log("Mise à jour réussie pour le colis :", {
+          console.log("Mise à jour réussie pour le colis :", {
             trackingNumber: shipmentData.trackingNumber,
             status: shipmentData.status,
           });
@@ -542,8 +277,10 @@ const AddShipment = () => {
           setIsTransfer(true);
           setShowSuccessModal(true);
           resetForm();
+          setIsTransfer(true);
+          void refreshCounts();
         } else {
-          console.log("Colis existant avec statut non autorisé :", {
+          console.log("Colis existant avec statut non autorisé :", {
             trackingNumber: trackingNumber,
             status: shipment.status,
           });
@@ -570,23 +307,14 @@ const AddShipment = () => {
 
       // Valider le statut pour un nouveau colis
       if (!shipmentData.status || shipmentData.status.trim() === "") {
-        console.error(
-          "Statut invalide pour le nouveau colis :",
-          shipmentData.status
-        );
-        setErrorMessage("Le statut du colis est requis.");
+        console.error("Statut invalide pour le nouveau colis :", shipmentData.status);
+        setErrorMessage("L'étape du colis est requise.");
         setShowUserDataErrorCard(true);
         setLoading(false);
         return;
       }
 
-      // Tentative d'envoi d'email (n'arrête pas le processus en cas d'échec)
-      emailSent = await sendEmailByStatus(
-        shipmentData.status,
-        recipientName,
-        emailRecipient,
-        shipmentData.trackingNumber
-      );
+      emailSent = await sendEmailByStatus(shipmentData.status, recipientName, emailRecipient, shipmentData.trackingNumber);
 
       const now = new Date();
       const formattedDate = now.toISOString().split("T")[0];
@@ -595,33 +323,25 @@ const AddShipment = () => {
         {
           date: `${formattedDate} ${formattedTime}`,
           status: shipmentData.status,
-          location: getStatusLocation(
-            shipmentData.status,
-            shipmentData.destination
-          ),
+          location: getStatusLocation(shipmentData.status, shipmentData.destination),
         },
       ];
 
-      console.log("Données pour nouvel enregistrement :", shipmentData);
+      console.log("Données pour nouvel enregistrement :", shipmentData);
 
-      const result = await db
-        .insert(shipmentListing)
-        .values({ ...shipmentData, statusDates });
+      const result = await db.insert(shipmentListing).values({ ...shipmentData, statusDates });
 
       if (result) {
-        console.log("Nouvel enregistrement réussi :", formData.trackingNumber);
+        console.log("Nouvel enregistrement réussi :", formData.trackingNumber);
+        setSavedShipmentData({ ...shipmentData, statusDates });
         setIsTransfer(false);
         setShowSuccessModal(true);
         resetForm();
+        void refreshCounts();
       }
     } catch (error) {
-      console.error(
-        "Erreur lors de l'enregistrement ou de la mise à jour du colis :",
-        error
-      );
-      setErrorMessage(
-        "Une erreur s'est produite lors du traitement. Veuillez réessayer."
-      );
+      console.error("Erreur lors de l'enregistrement ou de la mise à jour du colis :", error);
+      setErrorMessage("L'enregistrement n'a pas abouti. Vérifiez la connexion, puis réessayez.");
       setShowUserDataErrorCard(true);
     } finally {
       setLoading(false);
@@ -653,108 +373,214 @@ const AddShipment = () => {
     }
   };
 
+  const hasClient = Boolean(user?.id);
+  const fields = shipmentDetails.shipmentDetails as ShipmentFormItem[];
+  const clientFields = fields.filter((f) => CLIENT_FIELDS.includes(f.name));
+  const parcelFields = fields.filter((f) => !CLIENT_FIELDS.includes(f.name));
+
+  const renderField = (item: ShipmentFormItem, index: number) => {
+    const meta = LABELS[item.name] ?? { label: item.label };
+    const id = `field-${item.name}`;
+    return (
+      <Field key={index} label={meta.label} htmlFor={id} required={item.required} hint={meta.hint}>
+        {item.fieldType === "text" || item.fieldType === "number" ? (
+          <InputField
+            id={id}
+            handleInputChange={handleInputChange}
+            defaultValue={defaultValues(item.label)}
+            item={item}
+            unit={item.name === "weight" ? "lbs" : undefined}
+            mono={item.name === "trackingNumber" || item.name === "ownerId"}
+          />
+        ) : (
+          item.fieldType === "dropdown" && (
+            <DropdownField
+              id={id}
+              defaultValue={defaultValues(item.label)}
+              item={{ ...item, options: item.options || [] }}
+              handleInputChange={handleInputChange}
+              formatOption={
+                item.name === "status" ? cleanStatusLabel : item.name === "destination" ? destinationLabel : undefined
+              }
+            />
+          )
+        )}
+      </Field>
+    );
+  };
+
+  const successData = isTransfer ? updatedShipmentData : savedShipmentData;
+
   return (
-    <div className="">
-      <div className="px-10 md:px-20 py-10">
-        <div className="flex justify-between">
-          <h2 className="font-bold text-4xl">Ajouter un nouveau colis</h2>
-          <Link to="/admin/all-users">
-            <Button text="Liste Utilisateurs" />
-          </Link>
+    <div className="space-y-6">
+      <PageHeader
+        icon={PackagePlus}
+        title="Ajouter un colis"
+        description="Enregistrez un colis reçu pour un client, ou confirmez la demande qu'il a faite en ligne."
+        actions={
+          <Button asChild variant="secondary">
+            <Link to="/admin/all-users">
+              <UserRoundSearch />
+              {hasClient ? "Changer de client" : "Choisir un client"}
+            </Link>
+          </Button>
+        }
+      />
+
+      {hasClient ? (
+        <div className="flex items-center gap-4 rounded-2xl bg-surface p-4 ring-1 ring-line sm:p-5">
+          <Avatar src={user?.imageUrl} firstName={user?.firstName} lastName={user?.lastName} size="lg" />
+          <div className="min-w-0">
+            <p className="text-[13px] text-ink-3">Client sélectionné</p>
+            <p className="truncate text-[17px] font-bold tracking-[-0.015em] text-ink">
+              {user?.firstName} {user?.lastName}
+            </p>
+            <p className="truncate text-[13.5px] text-ink-3">
+              {user?.emailAddresses?.[0]?.emailAddress}
+              {user?.username ? `, @${user.username}` : ""}
+            </p>
+          </div>
         </div>
-        <form
-          key={formKey}
-          onSubmit={onFormSubmit}
-          className="p-10 border rounded-xl mt-10"
+      ) : (
+        <Callout
+          tone="warning"
+          title="Aucun client sélectionné"
+          action={
+            <Button asChild size="sm" variant="secondary">
+              <Link to="/admin/all-users">Choisir dans la liste des clients</Link>
+            </Button>
+          }
         >
-          <h2 className="font-medium text-xl mb-6">Détails du colis</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-            {shipmentDetails.shipmentDetails.map(
-              (item: ShipmentFormItem, index: number) => (
-                <div
-                  key={index}
-                  className={`${
-                    item.fieldType === "textarea" &&
-                    "my-custom-breakpoint:col-span-2"
-                  }`}
-                >
-                  <label className="flex gap-2 items-center text-gray-700 font-medium">
-                    <IconField icon={item.icon} />
-                    {item.label}
-                    {item.required && <span className="text-red-500">*</span>}
-                  </label>
-                  {item.fieldType === "text" || item.fieldType === "number" ? (
-                    <InputField
-                      handleInputChange={handleInputChange}
-                      defaultValue={defaultValues(item.label)}
-                      item={item}
-                    />
-                  ) : (
-                    item.fieldType === "dropdown" && (
-                      <DropdownField
-                        defaultValue={defaultValues(item.label)}
-                        item={{
-                          ...item,
-                          options: item.options || [],
-                        }}
-                        handleInputChange={handleInputChange}
-                      />
-                    )
-                  )}
+          Ouvrez la liste des clients et cliquez sur « Ajouter » à côté du bon compte : ses informations seront remplies
+          automatiquement.
+        </Callout>
+      )}
+
+      <form key={formKey} onSubmit={onFormSubmit} className="space-y-6">
+        <div className="grid items-start gap-6 xl:grid-cols-2">
+          <section className="rounded-2xl bg-surface ring-1 ring-line">
+            <div className="border-b border-line px-5 py-4 sm:px-6">
+              <h2 className="text-[16.5px] font-bold tracking-[-0.015em]">Client</h2>
+              <p className="text-[13.5px] text-ink-3">Pré-rempli depuis la fiche du client.</p>
+            </div>
+            <div className="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">{clientFields.map(renderField)}</div>
+          </section>
+
+          <section className="rounded-2xl bg-surface ring-1 ring-line">
+            <div className="border-b border-line px-5 py-4 sm:px-6">
+              <h2 className="text-[16.5px] font-bold tracking-[-0.015em]">Colis</h2>
+              <p className="text-[13.5px] text-ink-3">Si le numéro correspond à une demande en attente, elle sera confirmée.</p>
+            </div>
+            <div className="grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
+              {parcelFields.map((item, i) => (
+                <div key={item.name} className={item.name === "trackingNumber" || item.name === "destination" ? "sm:col-span-2" : undefined}>
+                  {renderField(item, i)}
                 </div>
-              )
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <div className="flex flex-col-reverse gap-3 rounded-2xl bg-surface p-4 ring-1 ring-line sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="text-[13.5px] text-ink-3">
+            {hasClient ? "Vérifiez le numéro de suivi et le poids avant d'enregistrer." : "Choisissez un client pour pouvoir enregistrer."}
+          </p>
+          <Button type="submit" size="lg" loading={loading} loadingText="Enregistrement…" disabled={!hasClient}>
+            <PackagePlus />
+            Enregistrer le colis
+          </Button>
+        </div>
+      </form>
+
+      {/* Success */}
+      <Dialog
+        open={showSuccessModal}
+        onClose={() => {
+          setShowSuccessModal(false);
+          setFormData((prev) => ({ ...prev, trackingNumber: "", weight: "" }));
+          setFormKey((prev) => prev + 1);
+        }}
+        icon={CheckCircle2}
+        tone="brand"
+        size="md"
+        title={isTransfer ? "Demande confirmée et colis mis à jour" : "Colis enregistré"}
+        description={
+          isTransfer
+            ? "Les informations du client initial ont été conservées ; l'étape, le poids et le point de retrait ont été mis à jour."
+            : "Le client voit déjà ce colis dans son espace."
+        }
+        footer={
+          <Button
+            onClick={() => {
+              setShowSuccessModal(false);
+              setFormData((prev) => ({ ...prev, trackingNumber: "", weight: "" }));
+              setFormKey((prev) => prev + 1);
+            }}
+            data-autofocus
+          >
+            Ajouter un autre colis
+          </Button>
+        }
+      >
+        {successData && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <TrackingNumber value={successData.trackingNumber} size="lg" copyable />
+              <StatusBadge status={successData.status} />
+            </div>
+            <SummaryList data={successData} />
+            <HistoryList entries={successData.statusDates} />
+          </div>
+        )}
+      </Dialog>
+
+      {/* Existing shipment */}
+      <Dialog
+        open={showErrorCard && !!existingShipment}
+        onClose={() => setShowErrorCard(false)}
+        icon={PackageX}
+        tone="warning"
+        title="Ce colis est déjà enregistré"
+        description="Seul un colis « En attente » peut être confirmé depuis ce formulaire. Celui-ci est déjà plus loin dans le flux."
+        footer={
+          <>
+            {existingShipment && (
+              <Button asChild variant="secondary">
+                <Link to={`/shipment/${existingShipment.id}`}>Ouvrir la fiche</Link>
+              </Button>
             )}
+            <Button onClick={() => setShowErrorCard(false)} data-autofocus>
+              Corriger le numéro
+            </Button>
+          </>
+        }
+      >
+        {existingShipment && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <TrackingNumber value={existingShipment.trackingNumber} copyable />
+              <StatusBadge status={existingShipment.status} />
+            </div>
+            <SummaryList data={existingShipment} />
+            <HistoryList entries={existingShipment.statusDates} />
           </div>
-          <div className="my-6 h-px bg-gray-200" />
-          <div className="mt-6 flex justify-center">
-            <button
-              type="submit"
-              className={`px-6 py-3 text-lg rounded-lg text-white transition cursor-pointer flex items-center gap-2 ${
-                loading
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-blue-600 hover:bg-blue-700"
-              }`}
-              disabled={loading}
-            >
-              {loading ? (
-                <>
-                  <Loader />
-                  <span>Traitement en cours...</span>
-                </>
-              ) : (
-                "Enregistrer le colis"
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-      {showSuccessModal && (
-        <ShipmentSuccessModal
-          isTransfer={isTransfer}
-          shipmentData={isTransfer ? updatedShipmentData : formData}
-          onClose={() => {
-            setShowSuccessModal(false);
-            setFormData((prev) => ({
-              ...prev,
-              trackingNumber: "",
-              weight: "",
-            }));
-            setFormKey((prev) => prev + 1);
-          }}
-        />
-      )}
-      {showErrorCard && existingShipment && (
-        <ShipmentErrorCard
-          existingShipment={existingShipment}
-          onClose={() => setShowErrorCard(false)}
-        />
-      )}
-      {showUserDataErrorCard && (
-        <UserDataErrorCard
-          onClose={() => setShowUserDataErrorCard(false)}
-          errorMessage={errorMessage}
-        />
-      )}
+        )}
+      </Dialog>
+
+      {/* Generic error */}
+      <Dialog
+        open={showUserDataErrorCard}
+        onClose={() => setShowUserDataErrorCard(false)}
+        icon={XCircle}
+        tone="danger"
+        title="Le colis n'a pas été enregistré"
+        description={errorMessage || "Vérifiez les informations, puis réessayez."}
+        footer={
+          <Button variant="secondary" onClick={() => setShowUserDataErrorCard(false)} data-autofocus>
+            Fermer
+          </Button>
+        }
+      />
     </div>
   );
 };

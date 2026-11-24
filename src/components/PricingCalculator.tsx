@@ -1,349 +1,205 @@
 import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import {
-  Calculator,
-  MapPin,
-  Package,
-  Weight,
-  Zap,
-  DollarSign,
-  Sparkles,
-  Info,
-} from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Check, Minus, Plus } from "lucide-react";
 import { useSettings } from "@/contexts/SettingsContext";
+import { NativeSelect } from "@/components/ui/input";
+import { Field } from "@/components/ui/field";
+import { CountUp } from "@/components/ui/reveal";
+import { money, number as fmtNumber, rate as fmtRate } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-export default function PricingCalculator() {
-  const [weight, setWeight] = useState(1);
+type Destination = "cap-haitien" | "port-au-prince";
+
+/**
+ * Cost estimate, presented as a receipt.
+ * Same rule as before: service fee + (fixed price OR weight × rate).
+ */
+export default function PricingCalculator({ className }: { className?: string }) {
+  const [weightInput, setWeightInput] = useState("1");
   const [itemType, setItemType] = useState("standard");
-  const [destination, setDestination] = useState("cap-haitien");
+  const [destination, setDestination] = useState<Destination>("cap-haitien");
 
-  // Get settings from global context
-  const {
-    shippingRates,
-    specialItems,
-    isLoading: loading,
-    getRate,
-  } = useSettings();
+  const { shippingRates, specialItems, isLoading: loading, getRate } = useSettings();
 
-  // Tarifs de base selon la destination
+  const weight = Math.max(0, parseFloat(weightInput.replace(",", ".")) || 0);
   const serviceFee = shippingRates.serviceFee;
   const perLbsRate = getRate(destination);
-
-  // Vérifier si c'est un article à tarif spécial
   const isSpecialItem = itemType !== "standard";
-
-  // Trouver l'article spécial sélectionné
-  const selectedSpecialItem = specialItems.items.find(
-    (item) => item.id === itemType
-  );
-
-  // Frais supplémentaires pour le type d'article sélectionné
-  const specialFee =
-    isSpecialItem && selectedSpecialItem ? selectedSpecialItem.price : 0;
-
-  // Calcul du coût total
+  const selectedSpecialItem = specialItems.items.find((item) => item.id === itemType);
+  const specialFee = isSpecialItem && selectedSpecialItem ? selectedSpecialItem.price : 0;
   const weightCost = isSpecialItem ? 0 : weight * perLbsRate;
   const totalCost = serviceFee + weightCost + specialFee;
 
-  const containerVariants = {
-    hidden: { opacity: 0, y: 50 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: {
-        duration: 0.6,
-        staggerChildren: 0.1,
-      },
-    },
+  const step = (delta: number) => {
+    const next = Math.max(0, Math.round((weight + delta) * 10) / 10);
+    setWeightInput(String(next));
   };
-
-  const itemVariants = {
-    hidden: { opacity: 0, x: -20 },
-    visible: {
-      opacity: 1,
-      x: 0,
-      transition: { duration: 0.5 },
-    },
-  };
-
-  const formatItemName = (key: string) => {
-    return (
-      key.replace("_", " ").charAt(0).toUpperCase() +
-      key.replace("_", " ").slice(1)
-    );
-  };
-
-  // Log pour utiliser formatItemName (disponible pour usage futur)
-  console.log("formatItemName function available:", typeof formatItemName);
 
   return (
-    <motion.div
-      variants={containerVariants}
-      initial="hidden"
-      animate="visible"
-      className="max-w-4xl mx-auto p-8"
-      id="calculator"
-    >
-      {/* Header Section */}
-      <motion.div variants={itemVariants} className="text-center mb-12">
-        <div className="flex items-center justify-center gap-3 mb-6">
-          <motion.div
-            className="bg-gradient-to-r from-blue-500 to-purple-500 p-3 rounded-2xl"
-            whileHover={{ rotate: 360, scale: 1.1 }}
-            transition={{ duration: 0.5 }}
-          >
-            <Calculator className="w-8 h-8 text-white" />
-          </motion.div>
-          <h1 className="text-3xl font-bold text-transparent bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text">
-            Pnice Shipping 📦
-          </h1>
-        </div>
-      </motion.div>
-
-      {/* Main Calculator Card */}
-      <motion.div
-        variants={itemVariants}
-        className="relative bg-slate-800/80 backdrop-blur-sm rounded-3xl p-8 border border-slate-700/50 shadow-2xl overflow-hidden"
-      >
-        {/* Background gradient */}
-        <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 to-purple-500/5 rounded-3xl"></div>
-
-        <div className="relative z-10">
-          {/* Calculator Title */}
-          <motion.div variants={itemVariants} className="text-center mb-8">
-            <div className="flex items-center justify-center gap-2 mb-4">
-              <Sparkles className="w-6 h-6 text-blue-400" />
-              <h2 className="text-3xl font-bold text-white">
-                Calculez Votre Tarif ⚡
-              </h2>
-              <Sparkles className="w-6 h-6 text-purple-400" />
+    <div id="calculator" className={cn("scroll-mt-24", className)}>
+      <div className="corner-p-sm relative overflow-hidden bg-surface shadow-lg ring-1 ring-line">
+        <div className="h-1.5 bg-[repeating-linear-gradient(135deg,var(--color-brand-600)_0_14px,var(--color-spark-500)_14px_28px)]" aria-hidden="true" />
+        <div className="space-y-5 p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h3 className="text-[19px] font-extrabold tracking-[-0.02em]">Estimer mes frais</h3>
+              <p className="mt-1 text-[14px] text-ink-3">Le poids exact est mesuré à Miami, à la réception.</p>
             </div>
-            <p className="text-slate-300 text-lg max-w-2xl mx-auto">
-              Utilisez notre calculateur intelligent pour obtenir une estimation
-              précise de vos frais d'expédition ✨
-            </p>
-          </motion.div>
-
-          {/* Destination Selection */}
-          <motion.div variants={itemVariants} className="mb-8">
-            <label className="flex items-center gap-2 text-white font-semibold mb-3 text-lg">
-              <MapPin className="w-5 h-5 text-blue-400" />
-              Destination 🗺️
-            </label>
-
-            <motion.select
-              value={destination}
-              onChange={(e) => setDestination(e.target.value)}
-              className="w-full p-4 rounded-2xl bg-slate-700/50 text-white border-2 border-slate-600/50 focus:border-blue-400 focus:outline-none transition-all duration-300 text-lg backdrop-blur-sm"
-              whileFocus={{ scale: 1.02 }}
-            >
-              <option value="cap-haitien" className="bg-slate-800">
-                Cap-Haïtien
-              </option>
-              <option value="port-au-prince" className="bg-slate-800">
-                Port-au-Prince
-              </option>
-            </motion.select>
-
-            <motion.div
-              className="mt-3 p-3 bg-slate-700/30 rounded-xl border border-slate-600/30"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              key={destination}
-            >
-              <div className="flex items-center gap-2 text-slate-200">
-                <Info className="w-4 h-4 text-blue-400" />
-                <span className="text-sm">
-                  {destination === "port-au-prince"
-                    ? `📍 Port-au-Prince: $${shippingRates.serviceFee} frais de service, $${shippingRates.ratePortAuPrince}/lbs`
-                    : `📍 Cap-Haïtien: $${shippingRates.serviceFee} frais de service, $${shippingRates.rateCapHaitien}/lbs`}
-                </span>
-              </div>
-            </motion.div>
-          </motion.div>
-
-          {/* Weight and Item Type Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
-            {/* Weight Input */}
-            <motion.div variants={itemVariants}>
-              <label className="flex items-center gap-2 text-white font-semibold mb-3 text-lg">
-                <Weight className="w-5 h-5 text-purple-400" />
-                Poids (lbs) ⚖️
-              </label>
-
-              <motion.input
-                type="number"
-                value={weight}
-                onChange={(e) => setWeight(Number(e.target.value))}
-                className={`w-full p-4 rounded-2xl text-white border-2 transition-all duration-300 text-lg backdrop-blur-sm ${
-                  isSpecialItem
-                    ? "border-slate-500/50 bg-slate-600/30 cursor-not-allowed opacity-60"
-                    : "border-slate-600/50 bg-slate-700/50 focus:border-purple-400 focus:outline-none"
-                }`}
-                placeholder="Poids en livres"
-                min="1"
-                step="0.1"
-                disabled={isSpecialItem}
-                whileFocus={!isSpecialItem ? { scale: 1.02 } : {}}
-              />
-
-              <AnimatePresence>
-                {isSpecialItem && (
-                  <motion.div
-                    className="mt-3 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                  >
-                    <div className="flex items-center gap-2 text-amber-300 text-sm">
-                      <Info className="w-4 h-4" />
-                      Le poids n'est pas pris en compte pour les articles à prix
-                      fixe 💡
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
-
-            {/* Item Type Selection */}
-            <motion.div variants={itemVariants}>
-              <label className="flex items-center gap-2 text-white font-semibold mb-3 text-lg">
-                <Package className="w-5 h-5 text-green-400" />
-                Type d'objet 📦
-              </label>
-
-              <motion.select
-                value={itemType}
-                onChange={(e) => setItemType(e.target.value)}
-                className="w-full p-4 rounded-2xl bg-slate-700/50 text-white border-2 border-slate-600/50 focus:border-green-400 focus:outline-none transition-all duration-300 text-lg backdrop-blur-sm"
-                whileFocus={{ scale: 1.02 }}
-                disabled={loading}
-              >
-                <option value="standard" className="bg-slate-800">
-                  📦 Standard
-                </option>
-                {specialItems.items.map((item) => (
-                  <option
-                    key={item.id}
-                    value={item.id}
-                    className="bg-slate-800"
-                  >
-                    {item.category === "computer"
-                      ? "💻"
-                      : item.category === "phone"
-                      ? "📱"
-                      : "🛰️"}{" "}
-                    {item.name}
-                  </option>
-                ))}
-              </motion.select>
-
-              <AnimatePresence>
-                {isSpecialItem && selectedSpecialItem && (
-                  <motion.div
-                    className="mt-3 p-3 bg-green-500/10 border border-green-500/20 rounded-xl"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    key={itemType}
-                  >
-                    <div className="flex items-center gap-2 text-green-300 text-sm">
-                      <DollarSign className="w-4 h-4" />
-                      Prix fixe: ${selectedSpecialItem.price} + frais de service
-                      ⚡
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
+            <span className="shrink-0 rounded-full bg-spark-100 px-2.5 py-1 text-[12px] font-bold text-spark-800">Gratuit</span>
           </div>
 
-          {/* Cost Breakdown */}
-          <motion.div
-            variants={itemVariants}
-            className="relative bg-slate-900/60 backdrop-blur-sm p-6 rounded-2xl border border-slate-600/30"
-          >
-            <div className="absolute inset-0 bg-gradient-to-r from-blue-500/5 to-purple-500/5 rounded-2xl"></div>
-
-            <div className="relative z-10">
-              <h3 className="flex items-center gap-2 text-white font-bold text-xl mb-4">
-                <Zap className="w-5 h-5 text-yellow-400" />
-                Estimation des coûts 💰
-              </h3>
-
-              <div className="space-y-3">
-                <motion.div
-                  className="flex justify-between items-center py-2 border-b border-slate-700/50"
-                  initial={{ x: -20, opacity: 0 }}
-                  animate={{ x: 0, opacity: 1 }}
-                  transition={{ delay: 0.1 }}
-                >
-                  <span className="text-slate-300 flex items-center gap-2">
-                    <DollarSign className="w-4 h-4 text-blue-400" />
-                    Frais de service:
-                  </span>
-                  <span className="text-white font-semibold">
-                    ${serviceFee.toFixed(2)}
-                  </span>
-                </motion.div>
-
-                {!isSpecialItem && (
-                  <motion.div
-                    className="flex justify-between items-center py-2 border-b border-slate-700/50"
-                    initial={{ x: -20, opacity: 0 }}
-                    animate={{ x: 0, opacity: 1 }}
-                    transition={{ delay: 0.2 }}
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-semibold text-ink">Destination</legend>
+            <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Destination">
+              {(
+                [
+                  { value: "cap-haitien", code: "CAP", city: "Cap-Haïtien", r: shippingRates.rateCapHaitien },
+                  { value: "port-au-prince", code: "PAP", city: "Port-au-Prince", r: shippingRates.ratePortAuPrince },
+                ] as const
+              ).map((d) => {
+                const active = destination === d.value;
+                return (
+                  <button
+                    key={d.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setDestination(d.value)}
+                    className={cn(
+                      "relative flex flex-col items-start rounded-xl px-3.5 pt-3 pb-3 text-left ring-inset transition-[background-color,box-shadow,transform] duration-200 active:scale-[0.98]",
+                      active
+                        ? "bg-brand-50 ring-2 ring-brand-600 shadow-[0_6px_16px_-8px_rgb(5_113_61/0.5)]"
+                        : "bg-surface ring-1 ring-line-strong hover:bg-sunken/60 hover:ring-ink-4/50"
+                    )}
                   >
-                    <span className="text-slate-300 flex items-center gap-2">
-                      <Weight className="w-4 h-4 text-purple-400" />
-                      Frais par poids ({weight} lbs):
+                    <span
+                      className={cn(
+                        "text-[22px] leading-none font-black tracking-[-0.04em] transition-colors",
+                        active ? "text-brand-700" : "text-ink-4"
+                      )}
+                    >
+                      {d.code}
                     </span>
-                    <span className="text-white font-semibold">
-                      ${weightCost.toFixed(2)}
+                    <span className={cn("mt-1.5 text-[14px] font-semibold", active ? "text-ink" : "text-ink-2")}>{d.city}</span>
+                    <span className="tnum text-[12.5px] text-ink-3">{fmtRate(d.r)} / lb</span>
+                    <span
+                      className={cn(
+                        "absolute top-2.5 right-2.5 flex size-5 items-center justify-center rounded-full transition-all duration-200",
+                        active ? "scale-100 bg-brand-600 text-white" : "scale-90 bg-transparent ring-1 ring-line-strong"
+                      )}
+                      aria-hidden="true"
+                    >
+                      {active && <Check className="size-3" strokeWidth={3} />}
                     </span>
-                  </motion.div>
-                )}
-
-                {isSpecialItem && selectedSpecialItem && (
-                  <motion.div
-                    className="flex justify-between items-center py-2 border-b border-slate-700/50"
-                    initial={{ x: -20, opacity: 0 }}
-                    animate={{ x: 0, opacity: 1 }}
-                    transition={{ delay: 0.2 }}
-                  >
-                    <span className="text-slate-300 flex items-center gap-2">
-                      <Package className="w-4 h-4 text-green-400" />
-                      Prix fixe ({selectedSpecialItem.name}):
-                    </span>
-                    <span className="text-white font-semibold">
-                      ${specialFee.toFixed(2)}
-                    </span>
-                  </motion.div>
-                )}
-
-                <motion.div
-                  className="flex justify-between items-center py-4 px-4 bg-gradient-to-r from-blue-500/20 to-purple-500/20 rounded-xl border border-blue-500/30"
-                  initial={{ scale: 0.9, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ delay: 0.3, type: "spring" }}
-                >
-                  <span className="text-white font-bold text-xl flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-yellow-400" />
-                    Total: 🎯
-                  </span>
-                  <motion.span
-                    className="text-transparent bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text font-bold text-2xl"
-                    animate={{ scale: [1, 1.05, 1] }}
-                    transition={{ duration: 2, repeat: Infinity }}
-                  >
-                    ${totalCost.toFixed(2)}
-                  </motion.span>
-                </motion.div>
-              </div>
+                  </button>
+                );
+              })}
             </div>
-          </motion.div>
+          </fieldset>
+
+          <Field label="Type d'objet" htmlFor="calc-type">
+            <NativeSelect id="calc-type" value={itemType} onChange={(e) => setItemType(e.target.value)} disabled={loading}>
+              <option value="standard">Colis standard (au poids)</option>
+              {specialItems.items.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                  {item.price > 0 ? ` (prix fixe ${fmtRate(item.price)})` : ""}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+
+          <AnimatePresence initial={false} mode="wait">
+            {!isSpecialItem ? (
+              <motion.div
+                key="weight"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2 }}
+                className="overflow-hidden"
+              >
+                <Field label="Poids estimé" htmlFor="calc-weight">
+                  <div className="flex items-stretch gap-2">
+                    <button
+                      type="button"
+                      onClick={() => step(-1)}
+                      className="flex size-11 shrink-0 items-center justify-center rounded-[10px] bg-surface text-ink ring-1 ring-line-strong ring-inset hover:bg-sunken"
+                      aria-label="Retirer une livre"
+                    >
+                      <Minus className="size-4" />
+                    </button>
+                    <div className="relative flex-1">
+                      <input
+                        id="calc-weight"
+                        inputMode="decimal"
+                        value={weightInput}
+                        onChange={(e) => setWeightInput(e.target.value.replace(/[^\d.,]/g, ""))}
+                        className="tnum h-11 w-full rounded-[10px] bg-surface pr-12 pl-3.5 text-center text-base font-semibold text-ink ring-1 ring-line-strong ring-inset outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+                      />
+                      <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-sm text-ink-3">
+                        lbs
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => step(1)}
+                      className="flex size-11 shrink-0 items-center justify-center rounded-[10px] bg-surface text-ink ring-1 ring-line-strong ring-inset hover:bg-sunken"
+                      aria-label="Ajouter une livre"
+                    >
+                      <Plus className="size-4" />
+                    </button>
+                  </div>
+                </Field>
+              </motion.div>
+            ) : (
+              <motion.p
+                key="fixed"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2 }}
+                className="overflow-hidden rounded-xl bg-brand-50 px-4 py-3 text-[14px] text-brand-800 ring-1 ring-brand-200 ring-inset"
+              >
+                Prix fixe : le poids n'entre pas dans le calcul.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
-      </motion.div>
-    </motion.div>
+
+        {/* tear line */}
+        <div className="relative h-0" aria-hidden="true">
+          <span className="absolute top-1/2 -left-3 size-6 -translate-y-1/2 rounded-full bg-paper ring-1 ring-line [clip-path:inset(0_0_0_50%)]" />
+          <span className="absolute top-1/2 -right-3 size-6 -translate-y-1/2 rounded-full bg-paper ring-1 ring-line [clip-path:inset(0_50%_0_0)]" />
+          <div className="mx-5 border-t-2 border-dashed border-line-strong sm:mx-6" />
+        </div>
+
+        <dl className="space-y-3 p-5 text-[14.5px] sm:p-6" aria-live="polite">
+          {!isSpecialItem ? (
+            <div className="flex justify-between gap-4">
+              <dt className="text-ink-3">
+                Transport <span className="tnum">({fmtNumber(weight)} lbs × {fmtRate(perLbsRate)})</span>
+              </dt>
+              <dd className="tnum font-semibold text-ink">{money(weightCost)}</dd>
+            </div>
+          ) : (
+            <div className="flex justify-between gap-4">
+              <dt className="text-ink-3">{selectedSpecialItem?.name ?? "Prix fixe"}</dt>
+              <dd className="tnum font-semibold text-ink">{money(specialFee)}</dd>
+            </div>
+          )}
+          <div className="flex justify-between gap-4">
+            <dt className="text-ink-3">Frais de service</dt>
+            <dd className="tnum font-semibold text-ink">{money(serviceFee)}</dd>
+          </div>
+          <div className="flex items-end justify-between gap-4 border-t border-line pt-4">
+            <dt className="pb-1 font-semibold text-ink">Total estimé</dt>
+            <dd className="tnum text-[36px] leading-none font-extrabold tracking-[-0.035em] text-brand-700">
+              <CountUp value={totalCost} format={money} duration={0.5} />
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </div>
   );
 }

@@ -1,527 +1,345 @@
-// src/components/Navbar.tsx
-import { useEffect, useState, useCallback } from "react";
-import { Link } from "react-router-dom";
-import "./navbar.css";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
+import { SignedIn, SignedOut, UserButton } from "@clerk/clerk-react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
-  SignedOut,
-  SignedIn,
-  SignUpButton,
-  UserButton,
-} from "@clerk/clerk-react";
-import AdminButton from "@/admin/components/AdminButton";
-import pniceLogo from "../assets/pnicelogo.png";
-import { motion, AnimatePresence } from "framer-motion";
-import { 
-  Home, 
-  Settings, 
-  CreditCard, 
-  Info, 
-  Menu, 
-  X, 
-  Sparkles,
-  Zap
+  ChevronRight,
+  CircleHelp,
+  Info,
+  MapPin,
+  Menu,
+  PackageSearch,
+  Receipt,
+  Route,
+  ShieldCheck,
+  X,
+  type LucideIcon,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useScrollLock, useScrolled } from "@/lib/hooks";
+import { CONTACT, whatsappLink } from "@/lib/contact";
+import { EASE_OUT } from "@/lib/motion";
+import { useIsAdmin } from "@/admin/adminEmails";
+import { Logo, WhatsAppIcon } from "@/components/brand/Logo";
+import { Button } from "@/components/ui/button";
 
-// Define navigation items to avoid repetition
-const navItems = [
-  { label: "Accueil", href: "/home", isLink: true, icon: Home, emoji: "🏠" },
-  { label: "Nos services", href: "#services", isLink: false, icon: Settings, emoji: "⚡" },
-  { label: "Nos prix", href: "#pricings", isLink: false, icon: CreditCard, emoji: "💎" },
-  { label: "A propos", href: "/about", isLink: true, icon: Info, emoji: "🚀" },
+interface NavItem {
+  label: string;
+  to: string;
+  icon: LucideIcon;
+  /** Section id on the home page, for scroll-spy highlighting. */
+  section?: string;
+}
+
+const NAV: NavItem[] = [
+  { label: "Comment ça marche", to: "/#fonctionnement", icon: Route, section: "fonctionnement" },
+  { label: "Tarifs", to: "/pricing", icon: Receipt, section: "tarifs" },
+  { label: "Points de retrait", to: "/#retrait", icon: MapPin, section: "retrait" },
+  { label: "À propos", to: "/about", icon: Info },
+  { label: "Aide", to: "/#faq", icon: CircleHelp, section: "faq" },
 ];
 
-const Navbar = () => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [activateAnimation, setActivateAnimation] = useState<"active" | "closed" | "">("");
-  const [scrolled, setScrolled] = useState(false);
-  console.log(activateAnimation);
-  
+const userButtonAppearance = {
+  elements: {
+    avatarBox: "size-9 ring-2 ring-surface shadow-sm",
+    userButtonPopoverCard: "rounded-2xl shadow-lg ring-1 ring-line",
+  },
+};
 
-  // Handle scroll effect for navbar
+/** Which home section is on screen (drives the nav underline while scrolling). */
+function useActiveSection(enabled: boolean) {
+  const [active, setActive] = useState<string | null>(null);
   useEffect(() => {
-    const handleScroll = () => {
-      const isScrolled = window.scrollY > 20;
-      setScrolled(isScrolled);
-    };
-
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  // Use useCallback to prevent recreation on every render
-  const toggleHandler = useCallback(() => {
-    if (!isOpen) {
-      setIsOpen(true);
-    } else {
-      setActivateAnimation("closed");
-      setTimeout(() => {
-        setIsOpen(false);
-      }, 400);
+    if (!enabled) {
+      setActive(null);
+      return;
     }
-  }, [isOpen]);
-
-  // Close mobile menu when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as HTMLElement;
-      if (isOpen && !target.closest('.side-nav') && !target.closest('.hamberger')) {
-        toggleHandler();
-      }
-    };
-
-    if (isOpen) {
-      document.addEventListener('click', handleClickOutside);
-    }
-
+    const ids = NAV.map((n) => n.section).filter(Boolean) as string[];
+    const seen = new Map<string, number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((e) => seen.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0));
+        let best: string | null = null;
+        let bestRatio = 0;
+        seen.forEach((ratio, id) => {
+          if (ratio > bestRatio) {
+            best = id;
+            bestRatio = ratio;
+          }
+        });
+        setActive(bestRatio > 0.12 ? best : null);
+      },
+      { threshold: [0, 0.12, 0.25, 0.5, 0.75], rootMargin: "-72px 0px -35% 0px" }
+    );
+    const attach = () => ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
+    const t = window.setTimeout(attach, 300);
     return () => {
-      document.removeEventListener('click', handleClickOutside);
+      window.clearTimeout(t);
+      observer.disconnect();
     };
-  }, [isOpen, toggleHandler]);
+  }, [enabled]);
+  return active;
+}
 
-  // Handle animation state
+const Navbar = () => {
+  const [open, setOpen] = useState(false);
+  const scrolled = useScrolled(4);
+  const { pathname, hash } = useLocation();
+  const isAdmin = useIsAdmin();
+  const activeSection = useActiveSection(pathname === "/" || pathname === "/home");
+  useScrollLock(open);
+
+  // close the menu on navigation
+  useEffect(() => setOpen(false), [pathname, hash]);
+
   useEffect(() => {
-    if (isOpen) {
-      const animationFrame = requestAnimationFrame(() => {
-        setActivateAnimation("active");
-      });
-      return () => cancelAnimationFrame(animationFrame);
-    } else {
-      setActivateAnimation("");
-    }
-  }, [isOpen]);
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
-  // Close mobile menu on route change or hash change
-  useEffect(() => {
-    const handleRouteChange = () => {
-      if (isOpen) {
-        setIsOpen(false);
-      }
-    };
-
-    window.addEventListener('hashchange', handleRouteChange);
-    return () => window.removeEventListener('hashchange', handleRouteChange);
-  }, [isOpen]);
-
-  // Animation variants
-  const navbarVariants = {
-    initial: { y: -100, opacity: 0 },
-    animate: { y: 0, opacity: 1 },
+  const isActive = (item: NavItem) => {
+    if (item.section && activeSection) return activeSection === item.section;
+    if (item.to.startsWith("/#")) return false;
+    return pathname === item.to;
   };
-
-  const logoVariants = {
-    initial: { scale: 0, rotate: -180 },
-    animate: { 
-      scale: 1, 
-      rotate: 0,
-      transition: {
-        type: "spring",
-        stiffness: 200,
-        damping: 15,
-        delay: 0.2
-      }
-    },
-    hover: { 
-      scale: 1.05,
-      rotate: 5,
-      transition: { duration: 0.2 }
-    }
-  };
-
-  const linkVariants = {
-    initial: { y: -20, opacity: 0 },
-    animate: (i: number) => ({
-      y: 0,
-      opacity: 1,
-      transition: {
-        delay: 0.1 + i * 0.1,
-        type: "spring",
-        stiffness: 100
-      }
-    }),
-    hover: {
-      scale: 1.05,
-      color: "#60a5fa",
-      transition: { duration: 0.2 }
-    }
-  };
-
-  const mobileMenuVariants = {
-    closed: {
-      opacity: 0,
-      x: "100%",
-      transition: {
-        type: "tween",
-        duration: 0.3
-      }
-    },
-    open: {
-      opacity: 1,
-      x: 0,
-      transition: {
-        type: "tween",
-        duration: 0.4,
-        ease: "easeOut"
-      }
-    }
-  };
-
-  const staggerChildren = {
-    animate: {
-      transition: {
-        staggerChildren: 0.1,
-        delayChildren: 0.2
-      }
-    }
-  };
-
-  const childVariants = {
-    initial: { x: 50, opacity: 0 },
-    animate: {
-      x: 0,
-      opacity: 1,
-      transition: {
-        type: "spring",
-        stiffness: 100
-      }
-    }
-  };
-
-  // Render navigation item based on type
-  const renderNavItem = (item: typeof navItems[0], index: number, onClick?: () => void, isMobile = false) => {
-    const Icon = item.icon;
-    const baseClassName = `
-      relative group flex items-center space-x-2 px-4 py-2 rounded-xl font-medium
-      text-slate-300 hover:text-blue-400 transition-all duration-300
-      hover:bg-slate-800/50 backdrop-blur-sm
-      ${isMobile ? 'w-full justify-start text-lg py-4' : ''}
-    `;
-    
-    const content = (
-      <>
-        <Icon className="w-4 h-4 group-hover:rotate-12 transition-transform duration-300" />
-        <span className="relative">
-          {item.emoji} {item.label}
-          <motion.span 
-            className="absolute -bottom-1 left-0 w-0 h-0.5 bg-gradient-to-r from-blue-400 to-purple-500 group-hover:w-full transition-all duration-300"
-            initial={{ width: 0 }}
-            whileHover={{ width: "100%" }}
-          />
-        </span>
-        {!isMobile && (
-          <motion.div
-            className="absolute inset-0 bg-gradient-to-r from-blue-500/10 to-purple-500/10 rounded-xl opacity-0 group-hover:opacity-100"
-            initial={{ scale: 0.8, opacity: 0 }}
-            whileHover={{ scale: 1, opacity: 1 }}
-            transition={{ duration: 0.2 }}
-          />
-        )}
-      </>
-    );
-    
-    if (item.isLink) {
-      return (
-        <motion.div
-          key={item.href}
-          variants={isMobile ? childVariants : linkVariants}
-          custom={index}
-          whileHover="hover"
-          whileTap={{ scale: 0.98 }}
-        >
-          <Link 
-            to={item.href} 
-            className={baseClassName}
-            onClick={onClick}
-          >
-            {content}
-          </Link>
-        </motion.div>
-      );
-    }
-    
-    return (
-      <motion.div
-        key={item.href}
-        variants={isMobile ? childVariants : linkVariants}
-        custom={index}
-        whileHover="hover"
-        whileTap={{ scale: 0.98 }}
-      >
-        <a 
-          href={item.href} 
-          className={baseClassName}
-          onClick={onClick}
-        >
-          {content}
-        </a>
-      </motion.div>
-    );
-  };
-
-  // Sign in button component for reuse
-  const SignInButtonComponent = ({ isMobile = false }: { isMobile?: boolean }) => (
-    <SignedOut>
-      <motion.div
-        whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.95 }}
-      >
-        <SignUpButton>
-          <button className={`
-            relative overflow-hidden group
-            bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold
-            px-6 py-3 rounded-xl transition-all duration-300
-            hover:from-blue-500 hover:to-purple-500
-            shadow-lg shadow-blue-500/25 hover:shadow-blue-500/40
-            border border-blue-500/20 hover:border-blue-400/40
-            ${isMobile ? 'w-full text-center justify-center' : ''}
-            flex items-center space-x-2
-          `}>
-            <Sparkles className="w-4 h-4 group-hover:rotate-12 transition-transform duration-300" />
-            <span>✨ Créer un compte</span>
-            <motion.div
-              className="absolute inset-0 bg-white/20"
-              initial={{ x: "-100%" }}
-              whileHover={{ x: "100%" }}
-              transition={{ duration: 0.6 }}
-            />
-          </button>
-        </SignUpButton>
-      </motion.div>
-    </SignedOut>
-  );
 
   return (
     <>
-      <motion.nav 
-        variants={navbarVariants}
-        initial="initial"
-        animate="animate"
-        transition={{ duration: 0.6, ease: "easeOut" }}
-        className={`
-          fixed w-full top-0 z-50 transition-all duration-500
-          ${scrolled 
-            ? 'bg-slate-900/95 backdrop-blur-md shadow-2xl shadow-black/20 border-b border-slate-800/50' 
-            : 'bg-slate-900/80 backdrop-blur-sm md:bg-slate-900/90'
-          }
-        `}
+      <header
+        className={cn(
+          "sticky top-0 z-50 border-b transition-[background-color,box-shadow,border-color] duration-300",
+          scrolled ? "border-line bg-paper/85 shadow-[0_1px_0_rgb(15_26_20/0.02),0_8px_24px_-16px_rgb(15_26_20/0.18)] backdrop-blur-md" : "border-transparent bg-paper"
+        )}
       >
-        <div className="max-w-8xl mx-auto lg:mx-10 px-4 sm:px-6 lg:px-5">
-          <div className="flex justify-between items-center h-20">
-            {/* Logo */}
-            <motion.div 
-              className="flex-shrink-0 flex items-center"
-              variants={logoVariants}
-              initial="initial"
-              animate="animate"
-              whileHover="hover"
-            >
-              <Link to="/" className="flex items-center group">
-                <motion.div className="relative h-12 w-auto rounded-xl flex items-center justify-center overflow-hidden">
-                  <img 
-                    src={pniceLogo} 
-                    alt="PNICE Logo" 
-                    className="h-full w-auto object-contain filter brightness-110 group-hover:brightness-125 transition-all duration-300"
-                    loading="eager"
-                  />
-                  <motion.div
-                    className="absolute inset-0 bg-gradient-to-r from-blue-400/20 to-purple-400/20 rounded-xl opacity-0 group-hover:opacity-100"
-                    initial={{ scale: 0 }}
-                    whileHover={{ scale: 1 }}
-                    transition={{ duration: 0.3 }}
-                  />
-                </motion.div>
-              </Link>
-            </motion.div>
+        <div className="shell flex h-16 items-center gap-4 lg:h-[72px]">
+          <Link to="/" className="-ml-1 flex shrink-0 items-center rounded-lg p-1" aria-label="P-nice, accueil">
+            <Logo className="h-8 lg:h-9" />
+          </Link>
 
-            <motion.div
-              initial={{ opacity: 0, scale: 0.8 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: 0.4, duration: 0.3 }}
-            >
-              <AdminButton />
-            </motion.div>
-
-            {/* Navigation Links - Desktop */}
-            <motion.div 
-              className="hidden md:flex items-center space-x-2"
-              variants={staggerChildren}
-              initial="initial"
-              animate="animate"
-            >
-              {navItems.map((item, index) => renderNavItem(item, index))}
-            </motion.div>
-
-            {/* Auth Section - Desktop */}
-            <motion.div 
-              className="hidden md:flex items-center space-x-4"
-              initial={{ opacity: 0, x: 50 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.8, duration: 0.5 }}
-            >
-              <SignInButtonComponent />
-              <SignedIn>
-                <motion.div
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  className="relative"
-                >
-                  <UserButton 
-                    afterSignOutUrl="/"
-                    appearance={{
-                      elements: {
-                        avatarBox: "w-12 h-12 rounded-xl border-2 border-slate-700 hover:border-blue-500 transition-colors shadow-lg shadow-black/20"
-                      }
-                    }}
-                  />
-                  <motion.div
-                    className="absolute -inset-1 bg-gradient-to-r from-blue-600 to-purple-600 rounded-xl opacity-0 group-hover:opacity-20 blur-sm"
-                    initial={{ scale: 0 }}
-                    whileHover={{ scale: 1 }}
-                    transition={{ duration: 0.3 }}
-                  />
-                </motion.div>
-              </SignedIn>
-            </motion.div>
-
-            {/* Mobile menu button */}
-            <motion.div 
-              className="md:hidden hamberger"
-              initial={{ opacity: 0, scale: 0 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: 0.6, duration: 0.3 }}
-            >
-              <motion.button
-                onClick={toggleHandler}
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
-                className="
-                  relative inline-flex items-center justify-center p-3 rounded-xl
-                  text-slate-300 hover:text-blue-400 hover:bg-slate-800/50
-                  transition-all duration-300 backdrop-blur-sm
-                  border border-slate-700/50 hover:border-blue-500/50
-                "
-                aria-label={isOpen ? "Close menu" : "Open menu"}
-                aria-expanded={isOpen}
-              >
-                <AnimatePresence mode="wait">
-                  {!isOpen ? (
-                    <motion.div
-                      key="menu"
-                      initial={{ rotate: -90, opacity: 0 }}
-                      animate={{ rotate: 0, opacity: 1 }}
-                      exit={{ rotate: 90, opacity: 0 }}
-                      transition={{ duration: 0.2 }}
-                    >
-                      <Menu className="h-6 w-6" />
-                    </motion.div>
-                  ) : (
-                    <motion.div
-                      key="close"
-                      initial={{ rotate: -90, opacity: 0 }}
-                      animate={{ rotate: 0, opacity: 1 }}
-                      exit={{ rotate: 90, opacity: 0 }}
-                      transition={{ duration: 0.2 }}
-                    >
-                      <X className="h-6 w-6" />
-                    </motion.div>
+          <nav aria-label="Navigation principale" className="ml-4 hidden flex-1 items-center gap-0.5 lg:flex xl:ml-8">
+            {NAV.map((item) => {
+              const active = isActive(item);
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={cn(
+                    "relative rounded-lg px-3 py-2 text-[14.5px] font-medium transition-colors",
+                    active ? "text-ink" : "text-ink-3 hover:bg-ink/[0.04] hover:text-ink"
                   )}
-                </AnimatePresence>
-              </motion.button>
-            </motion.div>
+                >
+                  {item.label}
+                  {active && (
+                    <motion.span
+                      layoutId="nav-underline"
+                      className="absolute inset-x-3 -bottom-[17px] h-[3px] rounded-t-full bg-spark-500"
+                      transition={{ type: "spring", stiffness: 500, damping: 40 }}
+                    />
+                  )}
+                </NavLink>
+              );
+            })}
+          </nav>
+
+          <div className="ml-auto flex items-center gap-2">
+            <Button asChild variant="ghost" size="sm" className="hidden xl:inline-flex">
+              <Link to="/#suivi">
+                <PackageSearch />
+                Suivre un colis
+              </Link>
+            </Button>
+
+            <SignedOut>
+              <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+                <Link to="/connexion">Se connecter</Link>
+              </Button>
+              <Button asChild size="sm" className="hidden sm:inline-flex">
+                <Link to="/inscription">Créer un compte</Link>
+              </Button>
+            </SignedOut>
+
+            <SignedIn>
+              {isAdmin && (
+                <Button asChild variant="ghost" size="sm" className="hidden lg:inline-flex">
+                  <Link to="/admin/dashboard">
+                    <ShieldCheck />
+                    Administration
+                  </Link>
+                </Button>
+              )}
+              <Button
+                asChild
+                size="sm"
+                variant={pathname === "/dashboard" ? "soft" : "primary"}
+                className="hidden sm:inline-flex"
+              >
+                <Link to="/dashboard">Mes colis</Link>
+              </Button>
+              <div className="ml-1 flex items-center">
+                <UserButton appearance={userButtonAppearance} />
+              </div>
+            </SignedIn>
+
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              className="-mr-2 flex size-11 items-center justify-center rounded-xl text-ink transition-colors hover:bg-ink/[0.05] active:scale-95 lg:hidden"
+              aria-expanded={open}
+              aria-controls="mobile-menu"
+              aria-label="Ouvrir le menu"
+            >
+              <Menu className="size-6" />
+            </button>
           </div>
         </div>
+      </header>
 
-        {/* Mobile menu */}
+      {createPortal(
         <AnimatePresence>
-          {isOpen && (
-            <motion.div 
-              className="md:hidden side-nav fixed top-20 right-0 w-80 h-screen z-50"
-              variants={mobileMenuVariants}
-              initial="closed"
-              animate="open"
-              exit="closed"
-              role="navigation"
-              aria-label="Mobile navigation"
-            >
-              <motion.div className="
-                h-full px-6 py-8 space-y-6
-                bg-slate-900/98 backdrop-blur-xl
-                border-l border-slate-800/50
-                shadow-2xl shadow-black/50
-              ">
-                {/* Auth Section - Mobile */}
-                <motion.div 
-                  className="pb-6 border-b border-slate-800/50"
-                  variants={staggerChildren}
-                  initial="initial"
-                  animate="animate"
-                >
-                  <motion.div variants={childVariants}>
-                    <SignInButtonComponent isMobile />
-                  </motion.div>
-                  <SignedIn>
-                    <motion.div className="mt-4 flex items-center space-x-3" variants={childVariants}>
-                      <UserButton 
-                        afterSignOutUrl="/"
-                        appearance={{
-                          elements: {
-                            avatarBox: "w-12 h-12 rounded-xl border-2 border-slate-700"
-                          }
-                        }}
-                      />
-                      <motion.div 
-                        className="flex items-center space-x-2"
-                        whileHover={{ x: 5 }}
-                        transition={{ duration: 0.2 }}
-                      >
-                        <Zap className="w-4 h-4 text-blue-400" />
-                        <span className="text-slate-300 font-medium">⚡ Connecté</span>
-                      </motion.div>
-                    </motion.div>
-                  </SignedIn>
-                </motion.div>
-
-                {/* Navigation Links - Mobile */}
-                <motion.nav 
-                  className="space-y-2"
-                  variants={staggerChildren}
-                  initial="initial"
-                  animate="animate"
-                >
-                  {navItems.map((item, index) => renderNavItem(item, index, () => setIsOpen(false), true))}
-                </motion.nav>
-
-                {/* Decorative element */}
-                <motion.div
-                  className="absolute bottom-8 left-6 right-6"
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.8 }}
-                >
-                  <div className="h-px bg-gradient-to-r from-transparent via-blue-500/50 to-transparent" />
-                  <p className="text-center text-slate-500 text-sm mt-4">🚀 Navigation Premium</p>
-                </motion.div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.nav>
-
-      {/* Overlay for mobile menu */}
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div 
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 md:hidden"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            onClick={toggleHandler}
-            aria-hidden="true"
-          />
-        )}
-      </AnimatePresence>
+          {open && <MobileMenu isAdmin={isAdmin} onClose={() => setOpen(false)} pathname={pathname} />}
+        </AnimatePresence>,
+        document.body
+      )}
     </>
   );
 };
+
+/**
+ * Full-screen menu for phones and tablets. Rendered in a portal: the header's
+ * backdrop blur would otherwise trap this fixed panel inside the header box.
+ */
+function MobileMenu({ isAdmin, onClose, pathname }: { isAdmin: boolean; onClose: () => void; pathname: string }) {
+  const items: NavItem[] = [{ label: "Suivre un colis", to: "/#suivi", icon: PackageSearch }, ...NAV];
+
+  return (
+    <div className="fixed inset-0 z-[70] lg:hidden" id="mobile-menu">
+      <motion.div
+        className="absolute inset-0 bg-ink/50 backdrop-blur-[2px]"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1, transition: { duration: 0.2 } }}
+        exit={{ opacity: 0, transition: { duration: 0.18 } }}
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu"
+        className="absolute inset-y-0 right-0 flex w-full max-w-[420px] flex-col overflow-hidden bg-paper shadow-xl sm:rounded-l-[28px]"
+        initial={{ x: "100%" }}
+        animate={{ x: 0, transition: { duration: 0.42, ease: EASE_OUT } }}
+        exit={{ x: "100%", transition: { duration: 0.24, ease: "easeIn" } }}
+      >
+        {/* Header */}
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-line px-4 sm:px-6">
+          <Link to="/" onClick={onClose} aria-label="P-nice, accueil">
+            <Logo className="h-8" />
+          </Link>
+          <button
+            type="button"
+            onClick={onClose}
+            className="-mr-1 flex size-11 items-center justify-center rounded-xl bg-surface text-ink ring-1 ring-line transition-colors hover:bg-sunken active:scale-95"
+            aria-label="Fermer le menu"
+            autoFocus
+          >
+            <X className="size-5" />
+          </button>
+        </div>
+
+        {/* Links */}
+        <nav aria-label="Navigation mobile" className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+          <ul className="space-y-1.5">
+            {items.map((item, i) => {
+              const Icon = item.icon;
+              const highlight = i === 0;
+              const current = !item.to.startsWith("/#") && pathname === item.to;
+              return (
+                <motion.li
+                  key={item.to}
+                  initial={{ opacity: 0, x: 24 }}
+                  animate={{ opacity: 1, x: 0, transition: { delay: 0.08 + 0.045 * i, duration: 0.4, ease: EASE_OUT } }}
+                >
+                  <Link
+                    to={item.to}
+                    onClick={onClose}
+                    className={cn(
+                      "group flex items-center gap-4 rounded-2xl px-3 py-3 transition-colors",
+                      highlight
+                        ? "bg-spark-50 ring-1 ring-spark-200 ring-inset"
+                        : current
+                          ? "bg-surface ring-1 ring-line"
+                          : "hover:bg-surface active:bg-surface"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex size-11 shrink-0 items-center justify-center rounded-xl transition-colors",
+                        highlight ? "bg-spark-500 text-white" : "bg-surface text-brand-700 ring-1 ring-line group-hover:bg-brand-600 group-hover:text-white"
+                      )}
+                    >
+                      <Icon className="size-5" />
+                    </span>
+                    <span className="flex-1 text-[19px] font-bold tracking-[-0.02em] text-ink">{item.label}</span>
+                    <ChevronRight className="size-5 text-ink-4 transition-transform group-hover:translate-x-0.5" />
+                  </Link>
+                </motion.li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        {/* Actions */}
+        <motion.div
+          className="shrink-0 space-y-2.5 border-t border-line bg-surface px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6"
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0, transition: { delay: 0.25, duration: 0.4, ease: EASE_OUT } }}
+        >
+          <SignedOut>
+            <Button asChild size="lg" block>
+              <Link to="/inscription" onClick={onClose}>
+                Créer un compte gratuit
+              </Link>
+            </Button>
+            <Button asChild size="lg" variant="secondary" block>
+              <Link to="/connexion" onClick={onClose}>
+                Se connecter
+              </Link>
+            </Button>
+          </SignedOut>
+          <SignedIn>
+            <Button asChild size="lg" block>
+              <Link to="/dashboard" onClick={onClose}>
+                Mes colis
+              </Link>
+            </Button>
+            {isAdmin && (
+              <Button asChild size="lg" variant="secondary" block>
+                <Link to="/admin/dashboard" onClick={onClose}>
+                  <ShieldCheck />
+                  Administration
+                </Link>
+              </Button>
+            )}
+          </SignedIn>
+          <a
+            href={whatsappLink(CONTACT.whatsapp.main.number)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-center gap-2 py-2 text-[15px] font-semibold text-brand-700"
+          >
+            <WhatsAppIcon />
+            WhatsApp {CONTACT.whatsapp.main.display}
+          </a>
+        </motion.div>
+      </motion.div>
+    </div>
+  );
+}
 
 export default Navbar;

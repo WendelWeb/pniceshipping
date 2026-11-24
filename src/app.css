@@ -1,91 +1,286 @@
-@import 'tailwindcss';
+@import "tailwindcss";
+
+@plugin "tailwindcss-animate";
 
 @custom-variant dark (&:is(.dark *));
 
-@plugin 'tailwindcss-animate';
-*{
-    scroll-behavior: smooth;
-}
-
 /*
-  PNICE — Mobile responsive shim.
-
-  Many components use desktop-first Tailwind utilities (`py-20`, `text-4xl`,
-  `p-8`, `gap-8`) without responsive variants. On small viewports this
-  produces overflowing cards, oversized type, and excessive whitespace.
-
-  Rather than rewriting every component, this shim caps the worst
-  offenders inside a < 640px media query. Components that already declare
-  responsive variants (e.g. `text-4xl md:text-6xl`) win on specificity at
-  the breakpoint they target. We only touch the base utility class.
-
-  All overrides are scoped to the < 640px viewport so desktop is unaffected.
+  P-nice — design tokens
+  ----------------------
+  "Two inks on paper": the brand green (logo) does the work, the brand
+  orange (logo) marks what matters. Everything sits on a light paper stock.
 */
+@theme {
+  --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-@media (max-width: 639px) {
-  /* === TYPOGRAPHY — cap headline sizes === */
-  .text-7xl { font-size: 2.5rem !important; line-height: 1.05 !important; }
-  .text-6xl { font-size: 2.25rem !important; line-height: 1.05 !important; }
-  .text-5xl { font-size: 2rem !important; line-height: 1.1 !important; }
-  .text-4xl { font-size: 1.75rem !important; line-height: 1.15 !important; }
-  .text-3xl { font-size: 1.5rem !important; line-height: 1.2 !important; }
-  .text-2xl { font-size: 1.25rem !important; line-height: 1.3 !important; }
+  --breakpoint-3xl: 120rem;
 
-  /* body text — gentle reduction so paragraphs fit */
-  .text-xl  { font-size: 1.0625rem !important; line-height: 1.55 !important; }
+  /* Brand green — sampled from the logo (#04703C) */
+  --color-brand-50: #eef8f2;
+  --color-brand-100: #d5efdf;
+  --color-brand-200: #abdec0;
+  --color-brand-300: #74c597;
+  --color-brand-400: #3da86d;
+  --color-brand-500: #168b51;
+  --color-brand-600: #05713d;
+  --color-brand-700: #065d33;
+  --color-brand-800: #074a2a;
+  --color-brand-900: #073d24;
+  --color-brand-950: #032416;
 
-  /* === VERTICAL RHYTHM — sections, margins === */
-  .py-24 { padding-top: 3rem !important; padding-bottom: 3rem !important; }
-  .py-20 { padding-top: 2.5rem !important; padding-bottom: 2.5rem !important; }
-  .py-16 { padding-top: 2.25rem !important; padding-bottom: 2.25rem !important; }
-  .pt-20 { padding-top: 2.5rem !important; }
-  .pb-20 { padding-bottom: 2.5rem !important; }
-  .mt-20 { margin-top: 2.5rem !important; }
-  .mb-20 { margin-bottom: 2.5rem !important; }
-  .mt-16 { margin-top: 2rem !important; }
-  .mb-16 { margin-bottom: 2rem !important; }
-  .mb-10 { margin-bottom: 1.5rem !important; }
+  /* Spark orange — sampled from the logo (#E0742C) */
+  --color-spark-50: #fef5ee;
+  --color-spark-100: #fce6d3;
+  --color-spark-200: #f8cba6;
+  --color-spark-300: #f2a970;
+  --color-spark-400: #ea8b45;
+  --color-spark-500: #e1762e;
+  --color-spark-600: #c65d1b;
+  --color-spark-700: #a44917;
+  --color-spark-800: #843c19;
+  --color-spark-900: #6b3318;
 
-  /* === CARD PADDING — too generous on tiny screens === */
-  .p-12 { padding: 1.25rem !important; }
-  .p-10 { padding: 1.125rem !important; }
-  .p-8  { padding: 1rem !important; }
+  /* Harbor blue — "received in Miami" status only */
+  --color-harbor-50: #eef3fc;
+  --color-harbor-100: #dce6f9;
+  --color-harbor-200: #b9cdf2;
+  --color-harbor-500: #2f66c9;
+  --color-harbor-600: #2453aa;
+  --color-harbor-700: #1e4488;
 
-  /* === GAPS — grid/flex gaps too big on phones === */
-  .gap-16 { gap: 1.5rem !important; }
-  .gap-12 { gap: 1.25rem !important; }
-  .gap-10 { gap: 1rem !important; }
-  .gap-8  { gap: 1rem !important; }
+  /* Paper & ink */
+  --color-paper: #f4f5f1;
+  --color-surface: #ffffff;
+  --color-sunken: #eceee8;
+  --color-line: #e0e3dc;
+  --color-line-strong: #c8cec4;
+  --color-ink: #0f1a14;
+  --color-ink-2: #2e3833;
+  --color-ink-3: #5d6862;
+  --color-ink-4: #8c958f;
+  --color-night: #072a1c;
+  --color-night-2: #0b3524;
+  --color-night-3: #124230;
 
-  /* === SPACE-X — horizontal flex gaps cause overflow === */
-  .space-x-12 > :not([hidden]) ~ :not([hidden]) { margin-left: 1rem !important; }
-  .space-x-10 > :not([hidden]) ~ :not([hidden]) { margin-left: 0.875rem !important; }
-  .space-x-8  > :not([hidden]) ~ :not([hidden]) { margin-left: 0.75rem !important; }
-  .space-x-6  > :not([hidden]) ~ :not([hidden]) { margin-left: 0.625rem !important; }
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.125rem;
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 2rem;
 
-  /* === BUTTONS — px-8 py-4 too tall/wide === */
-  .px-10 { padding-left: 1.25rem !important; padding-right: 1.25rem !important; }
-  .px-8  { padding-left: 1.125rem !important; padding-right: 1.125rem !important; }
+  --shadow-xs: 0 1px 2px 0 rgb(15 26 20 / 0.05);
+  --shadow-sm: 0 1px 2px 0 rgb(15 26 20 / 0.05), 0 1px 3px 0 rgb(15 26 20 / 0.06);
+  --shadow-md: 0 2px 4px -1px rgb(15 26 20 / 0.06), 0 8px 20px -6px rgb(15 26 20 / 0.12);
+  --shadow-lg: 0 4px 8px -2px rgb(15 26 20 / 0.05), 0 22px 44px -12px rgb(15 26 20 / 0.2);
+  --shadow-xl: 0 8px 16px -4px rgb(15 26 20 / 0.06), 0 40px 80px -24px rgb(7 42 28 / 0.34);
 
-  /* === ICON CONTAINERS — w-20 h-20 etc. eat the screen === */
-  .w-20 { width: 3.5rem !important; }
-  .h-20 { height: 3.5rem !important; }
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  /* === ROUNDED — softer corners on mobile === */
-  .rounded-3xl { border-radius: 1rem !important; }
+  --animate-shimmer: shimmer 1.6s var(--ease-out-soft) infinite;
+  --animate-ping-soft: ping-soft 2.4s var(--ease-out-soft) infinite;
 
-  /* === IMAGES — never overflow === */
-  img { max-width: 100% !important; height: auto !important; }
+  @keyframes shimmer {
+    0% { background-position: 120% 0; }
+    100% { background-position: -20% 0; }
+  }
 
-  /* === FLOATING ABSOLUTE BADGES — keep them inside viewport === */
-  .absolute.-top-4, .absolute.-top-6, .absolute.-top-8 { top: -0.5rem !important; }
-  .absolute.-bottom-4, .absolute.-bottom-6, .absolute.-bottom-8 { bottom: -0.5rem !important; }
-  .absolute.-left-4, .absolute.-left-6, .absolute.-left-8 { left: 0.25rem !important; }
-  .absolute.-right-4, .absolute.-right-6, .absolute.-right-8 { right: 0.25rem !important; }
+  @keyframes ping-soft {
+    0% { transform: scale(1); opacity: 0.55; }
+    70%, 100% { transform: scale(2.1); opacity: 0; }
+  }
 }
 
-/* === GLOBAL — prevent any horizontal scroll on the document === */
-html, body {
-  overflow-x: hidden;
-  max-width: 100vw;
+/* ---------- Layout utilities ---------- */
+
+@utility shell {
+  width: 100%;
+  margin-inline: auto;
+  max-width: 80rem;
+  padding-inline: clamp(1rem, 3.2vw, 2.5rem);
+  /* large monitors: wider canvas instead of a thin column in the middle */
+  @media (min-width: 120rem) {
+    max-width: 94rem;
+  }
+  @media (min-width: 160rem) {
+    max-width: 108rem;
+  }
+}
+
+@utility shell-narrow {
+  width: 100%;
+  margin-inline: auto;
+  max-width: 52rem;
+  padding-inline: clamp(1rem, 3.2vw, 2.5rem);
+}
+
+@utility shell-wide {
+  width: 100%;
+  margin-inline: auto;
+  max-width: 100rem;
+  padding-inline: clamp(1rem, 3.2vw, 2.5rem);
+}
+
+/* The logo's P has a single rounded corner (top right). We borrow it for
+   the few objects that carry the brand: the address label, key panels. */
+@utility corner-p {
+  border-radius: 0.75rem 2.75rem 0.75rem 0.75rem;
+}
+
+@utility corner-p-sm {
+  border-radius: 0.625rem 1.5rem 0.625rem 0.625rem;
+}
+
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility code-zero {
+  font-feature-settings: "zero" 1;
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ---------- Typography utilities ---------- */
+
+@utility text-display {
+  font-size: clamp(2.6rem, 1.55rem + 4.2vw, 5.25rem);
+  line-height: 0.98;
+  letter-spacing: -0.042em;
+  font-weight: 800;
+  @media (min-width: 120rem) {
+    font-size: 6.25rem;
+  }
+}
+
+@utility text-title {
+  font-size: clamp(1.9rem, 1.35rem + 2.2vw, 3.25rem);
+  line-height: 1.04;
+  letter-spacing: -0.034em;
+  font-weight: 780;
+  @media (min-width: 120rem) {
+    font-size: 3.75rem;
+  }
+}
+
+@utility text-heading {
+  font-size: clamp(1.25rem, 1.1rem + 0.6vw, 1.625rem);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+
+@utility text-lead {
+  font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem);
+  line-height: 1.55;
+}
+
+/* ---------- Base ---------- */
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+    scroll-padding-top: 6rem;
+  }
+
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink-2);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.6;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-synthesis-weight: none;
+  }
+
+  h1, h2, h3, h4, h5 {
+    color: var(--color-ink);
+    text-wrap: balance;
+  }
+
+  p, li, dd {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background-color: var(--color-spark-200);
+    color: var(--color-ink);
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-spark-500);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  svg.lucide {
+    stroke-width: 1.75;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* ---------- Third-party surfaces ---------- */
+
+[data-sonner-toaster] {
+  --width: 380px;
+  font-family: var(--font-sans) !important;
+}
+
+/* ---------- Print (reports, delivery confirmations) ---------- */
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+  }
+  .print-hidden {
+    display: none !important;
+  }
+  .print-flat {
+    box-shadow: none !important;
+    border-color: #d4d4d4 !important;
+  }
 }
