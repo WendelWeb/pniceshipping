@@ -92,7 +92,7 @@ export function FixedPrices() {
       : items.filter((i) => i.group === current);
 
   const quoteLink = whatsappLink(
-    CONTACT.whatsapp.support.number,
+    CONTACT.whatsapp.main.number,
     "Bonjour, je souhaite un devis pour envoyer un appareil en Haïti."
   );
 

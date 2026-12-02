@@ -157,7 +157,7 @@ const ShipmentView = () => {
           <p className="max-w-2xl text-[16px] text-ink-2">{meta?.explanation ?? "Le statut de ce colis sera mis à jour à la prochaine étape."}</p>
         </div>
         <Button asChild variant="secondary" className="shrink-0">
-          <a href={whatsappLink(CONTACT.whatsapp.support.number, supportMessage)} target="_blank" rel="noopener noreferrer">
+          <a href={whatsappLink(CONTACT.whatsapp.main.number, supportMessage)} target="_blank" rel="noopener noreferrer">
             <WhatsAppIcon className="text-brand-600" />
             Poser une question
           </a>

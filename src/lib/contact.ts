@@ -18,10 +18,10 @@ export const WAREHOUSE = {
 export const CONTACT = {
   email: "pniceshipping@gmail.com",
   whatsapp: {
-    /** Main line, shown in contact sections. */
+    /** P-nice line: every customer question, quote and contact link. */
     main: { display: "+509 31 97 0548", number: "50931970548" },
-    /** Second line, used for pricing and shipment questions. */
-    support: { display: "+509 48 81 2652", number: "50948812652" },
+    /** Developer of the website: shown once, labelled, never as a customer contact. */
+    developer: { display: "+509 48 81 2652", number: "50948812652" },
   },
   instagram:
     "https://www.instagram.com/invites/contact/?utm_source=ig_contact_invite&utm_medium=user_system_sheet",

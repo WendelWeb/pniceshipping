@@ -129,7 +129,7 @@ export function PricingContent() {
         <div className="lg:sticky lg:top-24 lg:col-span-5">
           <PricingCalculator />
           <a
-            href={whatsappLink(CONTACT.whatsapp.support.number, PRICING_MESSAGE)}
+            href={whatsappLink(CONTACT.whatsapp.main.number, PRICING_MESSAGE)}
             target="_blank"
             rel="noopener noreferrer"
             className="mt-4 flex items-center gap-3 rounded-xl px-4 py-3.5 text-[14.5px] text-ink-2 ring-1 ring-line transition-colors hover:bg-surface"

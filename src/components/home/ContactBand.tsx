@@ -18,12 +18,12 @@ const CHANNELS = [
   },
   {
     href: whatsappLink(
-      CONTACT.whatsapp.support.number,
-      "Bonjour, je souhaite obtenir plus d'informations sur vos services de livraison. Pouvez-vous m'aider ?"
+      CONTACT.whatsapp.main.number,
+      "Bonjour, je souhaite un devis pour l'envoi d'un appareil. Pouvez-vous m'aider ?"
     ),
     icon: <WhatsAppIcon className="size-5" />,
-    title: "WhatsApp tarifs",
-    value: CONTACT.whatsapp.support.display,
+    title: "WhatsApp devis",
+    value: CONTACT.whatsapp.main.display,
     text: "Devis pour un appareil, un envoi volumineux",
     external: true,
   },
@@ -97,6 +97,18 @@ export default function ContactBand() {
           <span className="font-semibold text-white">Entrepôt de réception :</span> {WAREHOUSE.oneLine}
         </p>
       </div>
+
+      <p className="mt-4 text-[13.5px] text-white/60">
+        Numéro du développeur du site (questions techniques uniquement) :{" "}
+        <a
+          href={whatsappLink(CONTACT.whatsapp.developer.number)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="tnum font-semibold whitespace-nowrap text-white/80 underline-offset-2 hover:text-white hover:underline"
+        >
+          {CONTACT.whatsapp.developer.display}
+        </a>
+      </p>
     </Section>
   );
 }

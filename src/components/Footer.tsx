@@ -98,12 +98,13 @@ const Footer = ({ compact = false }: { compact?: boolean }) => {
                 </li>
                 <li>
                   <a
-                    href={whatsappLink(CONTACT.whatsapp.support.number)}
+                    href={whatsappLink(CONTACT.whatsapp.developer.number)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="tnum transition-colors hover:text-white"
+                    className="transition-colors hover:text-white"
                   >
-                    {CONTACT.whatsapp.support.display}
+                    <span className="tnum">{CONTACT.whatsapp.developer.display}</span>
+                    <span className="block text-[12.5px] text-white/50">Développeur du site</span>
                   </a>
                 </li>
                 <li>

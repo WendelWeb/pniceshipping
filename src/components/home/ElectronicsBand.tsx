@@ -78,7 +78,7 @@ export default function ElectronicsBand() {
             <Button asChild size="lg" variant="spark">
               <a
                 href={whatsappLink(
-                  CONTACT.whatsapp.support.number,
+                  CONTACT.whatsapp.main.number,
                   "Bonjour, je souhaite un devis pour envoyer un appareil électronique en Haïti."
                 )}
                 target="_blank"
