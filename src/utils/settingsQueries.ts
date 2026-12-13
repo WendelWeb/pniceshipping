@@ -1,6 +1,7 @@
-import { db } from "../../configs";
-import { settings } from "../../configs/schema";
-import { eq } from "drizzle-orm";
+import { api } from "@/services/api";
+
+// Les paramètres sont lus et écrits par le serveur (api/settings.ts) :
+// lecture publique, écriture réservée aux administrateurs.
 
 // Types pour les paramètres
 export interface ShippingRates {
@@ -48,23 +49,30 @@ export const DEFAULT_SPECIAL_ITEMS: SpecialItemsConfig = {
   ],
 };
 
+interface SettingsResponse {
+  shippingRates: ShippingRates | null;
+  specialItems: SpecialItemsConfig | null;
+}
+
+// Rates and items are read together (Promise.all in SettingsContext): one request serves both.
+let pendingSettings: Promise<SettingsResponse> | null = null;
+
+function fetchSettings(): Promise<SettingsResponse> {
+  pendingSettings ??= api<SettingsResponse>("/api/settings", { auth: "none" }).finally(() => {
+    pendingSettings = null;
+  });
+  return pendingSettings;
+}
+
 /**
  * Récupérer les tarifs d'expédition
  */
 export async function getShippingRates(): Promise<ShippingRates> {
   try {
-    const result = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'shipping_rates'))
-      .limit(1);
-
-    if (result.length > 0) {
-      return result[0].value as ShippingRates;
-    }
+    const { shippingRates } = await fetchSettings();
 
     // Si pas de données, retourner les valeurs par défaut
-    return DEFAULT_SHIPPING_RATES;
+    return shippingRates ?? DEFAULT_SHIPPING_RATES;
   } catch (error) {
     console.error('Error fetching shipping rates:', error);
     return DEFAULT_SHIPPING_RATES;
@@ -73,37 +81,15 @@ export async function getShippingRates(): Promise<ShippingRates> {
 
 /**
  * Mettre à jour les tarifs d'expédition
+ * (l'auteur de la modification est l'administrateur connecté, lu par le serveur)
  */
 export async function updateShippingRates(
   rates: ShippingRates,
-  updatedBy?: string
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept for the callers: the server records the signed-in admin
+  _updatedBy?: string
 ): Promise<boolean> {
   try {
-    const existing = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'shipping_rates'))
-      .limit(1);
-
-    if (existing.length > 0) {
-      // Update
-      await db
-        .update(settings)
-        .set({
-          value: rates,
-          updatedAt: new Date(),
-          updatedBy,
-        })
-        .where(eq(settings.key, 'shipping_rates'));
-    } else {
-      // Insert
-      await db.insert(settings).values({
-        key: 'shipping_rates',
-        value: rates,
-        updatedBy,
-      });
-    }
-
+    await api("/api/settings", { method: "PUT", body: { key: "shipping_rates", value: rates } });
     return true;
   } catch (error) {
     console.error('Error updating shipping rates:', error);
@@ -116,18 +102,10 @@ export async function updateShippingRates(
  */
 export async function getSpecialItems(): Promise<SpecialItemsConfig> {
   try {
-    const result = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'special_items'))
-      .limit(1);
-
-    if (result.length > 0) {
-      return result[0].value as SpecialItemsConfig;
-    }
+    const { specialItems } = await fetchSettings();
 
     // Si pas de données, retourner les valeurs par défaut
-    return DEFAULT_SPECIAL_ITEMS;
+    return specialItems ?? DEFAULT_SPECIAL_ITEMS;
   } catch (error) {
     console.error('Error fetching special items:', error);
     return DEFAULT_SPECIAL_ITEMS;
@@ -136,37 +114,15 @@ export async function getSpecialItems(): Promise<SpecialItemsConfig> {
 
 /**
  * Mettre à jour les articles spéciaux
+ * (l'auteur de la modification est l'administrateur connecté, lu par le serveur)
  */
 export async function updateSpecialItems(
   items: SpecialItemsConfig,
-  updatedBy?: string
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept for the callers: the server records the signed-in admin
+  _updatedBy?: string
 ): Promise<boolean> {
   try {
-    const existing = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'special_items'))
-      .limit(1);
-
-    if (existing.length > 0) {
-      // Update
-      await db
-        .update(settings)
-        .set({
-          value: items,
-          updatedAt: new Date(),
-          updatedBy,
-        })
-        .where(eq(settings.key, 'special_items'));
-    } else {
-      // Insert
-      await db.insert(settings).values({
-        key: 'special_items',
-        value: items,
-        updatedBy,
-      });
-    }
-
+    await api("/api/settings", { method: "PUT", body: { key: "special_items", value: items } });
     return true;
   } catch (error) {
     console.error('Error updating special items:', error);
@@ -249,35 +205,13 @@ export async function updateSpecialItem(
  */
 export async function initializeSettings(): Promise<boolean> {
   try {
-    // Vérifier si les paramètres existent déjà
-    const existingRates = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'shipping_rates'))
-      .limit(1);
-
-    const existingItems = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'special_items'))
-      .limit(1);
-
-    // Insérer les valeurs par défaut si elles n'existent pas
-    if (existingRates.length === 0) {
-      await db.insert(settings).values({
-        key: 'shipping_rates',
-        value: DEFAULT_SHIPPING_RATES,
-      });
-      console.log('✅ Shipping rates initialized');
-    }
-
-    if (existingItems.length === 0) {
-      await db.insert(settings).values({
-        key: 'special_items',
-        value: DEFAULT_SPECIAL_ITEMS,
-      });
-      console.log('✅ Special items initialized');
-    }
+    // Le serveur insère les valeurs par défaut qui n'existent pas encore (admin uniquement)
+    const { created } = await api<{ created: string[] }>("/api/settings", {
+      method: "POST",
+      body: { shipping_rates: DEFAULT_SHIPPING_RATES, special_items: DEFAULT_SPECIAL_ITEMS },
+    });
+    if (created.includes('shipping_rates')) console.log('✅ Shipping rates initialized');
+    if (created.includes('special_items')) console.log('✅ Special items initialized');
 
     return true;
   } catch (error) {

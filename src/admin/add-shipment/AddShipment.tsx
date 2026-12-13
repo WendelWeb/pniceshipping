@@ -2,16 +2,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, PackagePlus, PackageX, UserRoundSearch, XCircle } from "lucide-react";
-import { shipmentListing } from "../../../configs/schema.ts";
-import { db } from "../../../configs/index.ts";
 import { ShipmentFormData } from "@/types/shipment.ts";
 import { ShipmentFormItem } from "@/types/shipment.ts";
 import { useUserContext } from "@/contexts/UserContext.tsx";
 import shipmentDetails from "../../assets/shared/shipmentDetails.json";
 import InputField from "./InputField.tsx";
 import DropdownField from "./DropdownField.tsx";
-import { findByTrackingNumber } from "@/utils/shipmentQueries.ts";
-import { sql } from "drizzle-orm";
+import { createShipment, findByTrackingNumber, updateShipmentByTrackingNumber } from "@/utils/shipmentQueries.ts";
 import { sendStatusEmail } from "@/services/emailServices.ts";
 import { useAdminCounts } from "@/admin/AdminCounts";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -262,10 +259,7 @@ const AddShipment = () => {
           ];
 
           // Mettre à jour le colis et statusDates en une seule requête
-          await db
-            .update(shipmentListing)
-            .set({ ...shipmentData, statusDates })
-            .where(sql`${shipmentListing.trackingNumber} = ${shipment.trackingNumber}`);
+          await updateShipmentByTrackingNumber(shipment.trackingNumber, { ...shipmentData, statusDates });
 
           console.log("Mise à jour réussie pour le colis :", {
             trackingNumber: shipmentData.trackingNumber,
@@ -329,7 +323,7 @@ const AddShipment = () => {
 
       console.log("Données pour nouvel enregistrement :", shipmentData);
 
-      const result = await db.insert(shipmentListing).values({ ...shipmentData, statusDates });
+      const result = await createShipment({ ...shipmentData, statusDates });
 
       if (result) {
         console.log("Nouvel enregistrement réussi :", formData.trackingNumber);

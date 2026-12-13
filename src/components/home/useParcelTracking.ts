@@ -1,19 +1,18 @@
 import { useCallback, useState } from "react";
-import { findByTrackingNumber } from "@/utils/shipmentQueries";
+import { trackShipment } from "@/utils/shipmentQueries";
 
+/**
+ * What the tracking card shows (api/track.ts). Visitors no longer receive the name,
+ * email or phone; ownerId comes back only when the signed-in visitor owns the parcel.
+ */
 export interface TrackedShipment {
   id: number;
-  ownerId: string;
-  fullName: string;
-  userName: string;
-  category: string;
-  emailAdress: string;
+  ownerId?: string;
   trackingNumber: string;
   weight: string;
   status: string;
   destination: string;
   estimatedDelivery: string;
-  phone: string | null;
   statusDates: { status: string; date: string; location: string }[] | null;
 }
 
@@ -24,7 +23,7 @@ export type TrackingState =
   | { status: "not-found"; number: string }
   | { status: "error"; number: string; message: string };
 
-/** Public tracking by number (same query as before: findByTrackingNumber). */
+/** Public tracking by number (same lookup as before, run by the server). */
 export function useParcelTracking() {
   const [state, setState] = useState<TrackingState>({ status: "idle" });
 
@@ -36,7 +35,7 @@ export function useParcelTracking() {
     }
     setState({ status: "loading", number });
     try {
-      const results = (await findByTrackingNumber(number)) as TrackedShipment[];
+      const results = (await trackShipment(number)) as TrackedShipment[];
       if (results && results.length > 0) {
         setState({ status: "found", number, shipment: results[0] });
       } else {

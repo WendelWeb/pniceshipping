@@ -1,9 +1,7 @@
 import { useState, useEffect } from "react";
 import { useUser } from "@clerk/clerk-react";
 import { CheckCircle2 } from "lucide-react";
-import { db } from "../../configs/index.ts";
-import { userWhatsappPhoneNumbers } from "../../configs/schema.ts";
-import { eq } from "drizzle-orm";
+import { getWhatsappPhone, saveWhatsappPhone } from "@/utils/phoneQueries";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -29,12 +27,8 @@ const AddPhoneNumber = ({ onPhoneAdded, isEditing = false }: AddPhoneNumberProps
     if (!isSignedIn || !user?.id) return;
     const fetchPhone = async () => {
       try {
-        const result = await db
-          .select({ phone: userWhatsappPhoneNumbers.phone })
-          .from(userWhatsappPhoneNumbers)
-          .where(eq(userWhatsappPhoneNumbers.ownerId, user.id));
-        if (result.length > 0) {
-          const phone = result[0].phone;
+        const phone = await getWhatsappPhone();
+        if (phone) {
           setExistingPhone(phone);
           // Extraire les 8 derniers chiffres pour l'édition
           setPhoneDigits(phone.slice(-8));
@@ -65,21 +59,9 @@ const AddPhoneNumber = ({ onPhoneAdded, isEditing = false }: AddPhoneNumberProps
     const fullPhone = `+509${phoneDigits}`;
     setIsLoading(true);
     try {
-      if (existingPhone) {
-        await db
-          .update(userWhatsappPhoneNumbers)
-          .set({ phone: fullPhone, updatedAt: new Date() })
-          .where(eq(userWhatsappPhoneNumbers.ownerId, user.id));
-        setSuccessMessage("Numéro WhatsApp mis à jour.");
-      } else {
-        await db.insert(userWhatsappPhoneNumbers).values({
-          phone: fullPhone,
-          ownerId: user.id,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        });
-        setSuccessMessage("Numéro WhatsApp enregistré.");
-      }
+      // The server updates the signed-in customer's number, or creates it.
+      await saveWhatsappPhone(fullPhone);
+      setSuccessMessage(existingPhone ? "Numéro WhatsApp mis à jour." : "Numéro WhatsApp enregistré.");
       setTimeout(() => {
         onPhoneAdded();
       }, 1500);

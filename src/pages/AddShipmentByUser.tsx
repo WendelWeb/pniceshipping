@@ -1,13 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, PackagePlus, PackageX, XCircle } from "lucide-react";
-import { db } from "../../configs";
 import { useUser } from "@clerk/clerk-react";
-import { sql } from "drizzle-orm";
 import shipmentDetails from "../assets/shared/shipmentDetails.json";
-import { findByTrackingNumber, updateShipmentStatus } from "@/utils/shipmentQueries";
+import { requestShipment } from "@/utils/shipmentQueries";
 import { sendStatusEmail } from "@/services/emailServices";
-import { shipmentListing } from "../../configs/schema";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -22,12 +19,6 @@ type AddShipmentProps = {
   onClose: () => void;
 };
 
-function addDays(date: Date, days: number): string {
-  const result = new Date(date);
-  result.setDate(result.getDate() + days);
-  return result.toISOString().split("T")[0];
-}
-
 type Outcome =
   | { kind: "transfer"; trackingNumber: string; userName: string }
   | { kind: "request"; trackingNumber: string }
@@ -36,7 +27,8 @@ type Outcome =
   | { kind: "error"; message: string };
 
 /**
- * Customer "add a parcel" flow. Business rules unchanged:
+ * Customer "add a parcel" flow. Business rules unchanged, applied by the server
+ * (api/shipment-requests.ts) with the signed-in customer's Clerk account:
  *  - tracking number already delivered → refused
  *  - already owned by another customer → refused
  *  - owned by the company account → transferred to this customer
@@ -51,8 +43,6 @@ const AddShipmentByUser: React.FC<AddShipmentProps> = ({ setRefreshShipments, op
   const [destination, setDestination] = useState("");
   const [loading, setLoading] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-
-  const COMPANY_USER_ID = "user_2v0TyYr3oFSH1ZqHhlas0sPkEyq";
 
   const resetForm = () => {
     setTrackingNumber("");
@@ -76,62 +66,27 @@ const AddShipmentByUser: React.FC<AddShipmentProps> = ({ setRefreshShipments, op
       }
 
       const userName = `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim();
-      const now = new Date();
-      const formattedDate = now.toISOString().split("T")[0];
-      const formattedTime = now.toLocaleTimeString("fr-FR", { hour12: false });
-      const requestStatusEntry = {
-        date: `${formattedDate} ${formattedTime}`,
-        status: "Requête par l'utilisateur en ligne",
-        location: `Soumise en ligne par ${userName}`,
-      };
 
-      const existingShipments = await findByTrackingNumber(submitted);
-      console.log("Résultat de findByTrackingNumber :", existingShipments);
+      // The rules (delivered, claimed, transfer, new request) run on the server, with the
+      // signed-in customer's Clerk account: api/shipment-requests.ts.
+      const result = await requestShipment(submitted, destination);
+      console.log("Résultat de la demande :", result);
 
-      if (existingShipments.length > 0) {
-        const shipment = existingShipments[0];
+      if (result === "delivered") {
+        console.log("Colis déjà livré :", submitted);
+        setOutcome({ kind: "delivered", trackingNumber: submitted });
+        setLoading(false);
+        return;
+      }
 
-        if (shipment.status === "Livré✅") {
-          console.log("Colis déjà livré :", shipment.trackingNumber);
-          setOutcome({ kind: "delivered", trackingNumber: submitted });
-          setLoading(false);
-          return;
-        }
+      if (result === "claimed") {
+        console.log("Colis revendiqué par un autre client :", { trackingNumber: submitted });
+        setOutcome({ kind: "claimed", trackingNumber: submitted });
+        setLoading(false);
+        return;
+      }
 
-        if (shipment.ownerId !== COMPANY_USER_ID) {
-          console.log("Colis revendiqué par un autre client :", {
-            trackingNumber: submitted,
-            ownerId: shipment.ownerId,
-          });
-          setOutcome({ kind: "claimed", trackingNumber: submitted });
-          setLoading(false);
-          return;
-        }
-
-        const updatedData = {
-          ownerId: user.id,
-          fullName: userName,
-          userName: user.username ?? "",
-          emailAdress: user.emailAddresses[0].emailAddress,
-          phone: user.phoneNumbers?.[0]?.phoneNumber || "inconnu",
-          destination: destination || shipment.destination,
-        };
-
-        console.log("Données de mise à jour pour le transfert :", {
-          ...updatedData,
-          status: shipment.status,
-        });
-
-        const currentStatusDates = Array.isArray(shipment.statusDates) ? shipment.statusDates : [];
-        const updatedStatusDates = [...currentStatusDates, requestStatusEntry];
-
-        await db
-          .update(shipmentListing)
-          .set({ ...updatedData, statusDates: updatedStatusDates })
-          .where(sql`${shipmentListing.trackingNumber} = ${shipment.trackingNumber}`);
-
-        await updateShipmentStatus(shipment.id, shipment.status, `Transféré à l'utilisateur ${updatedData.fullName}`);
-
+      if (result === "transfer") {
         // 🚫 ENVOI D'EMAIL TEMPORAIREMENT DÉSACTIVÉ
         // try {
         //   await sendStatusEmail("En attente⏳", updatedData.fullName, updatedData.emailAdress, trackingNumber);
@@ -140,49 +95,19 @@ const AddShipmentByUser: React.FC<AddShipmentProps> = ({ setRefreshShipments, op
         // }
         console.log("📧 Email désactivé temporairement - Migration en cours");
 
-        console.log("Transfert réussi :", { trackingNumber: submitted, status: shipment.status });
+        console.log("Transfert réussi :", { trackingNumber: submitted });
 
         setOutcome({ kind: "transfer", trackingNumber: submitted, userName });
         setRefreshShipments(true);
         resetForm();
       } else {
-        const statusDates = [
-          requestStatusEntry,
-          {
-            date: `${formattedDate} ${formattedTime}`,
-            status: "En attente⏳",
-            location: "En attente de réception",
-          },
-        ];
-
-        const data = {
-          fullName: userName,
-          userName: user.username ?? "",
-          emailAdress: user.emailAddresses[0].emailAddress,
-          trackingNumber: submitted,
-          category: "Standard",
-          weight: "",
-          status: "En attente⏳",
-          ownerId: user.id,
-          destination: destination || "non spécifié",
-          estimatedDelivery: addDays(new Date(), 7),
-          phone: user.phoneNumbers?.[0]?.phoneNumber || "inconnu",
-          statusDates,
-        };
-
-        console.log("Données pour la nouvelle requête :", data);
-
         // 🚫 ENVOI D'EMAIL TEMPORAIREMENT DÉSACTIVÉ
         console.log("📧 Email désactivé temporairement - Migration en cours");
 
-        const result = await db.insert(shipmentListing).values(data);
-
-        if (result) {
-          console.log("Nouvelle requête enregistrée :", submitted);
-          setOutcome({ kind: "request", trackingNumber: submitted });
-          setRefreshShipments(true);
-          resetForm();
-        }
+        console.log("Nouvelle requête enregistrée :", submitted);
+        setOutcome({ kind: "request", trackingNumber: submitted });
+        setRefreshShipments(true);
+        resetForm();
       }
     } catch (error: any) {
       console.error("Erreur lors de la soumission :", error);

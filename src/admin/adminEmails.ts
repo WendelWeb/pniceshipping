@@ -1,18 +1,8 @@
 import { useUser } from "@clerk/clerk-react";
+import { isAdminEmail } from "./adminEmailList";
 
-// Liste des emails des administrateurs
-export const adminEmails: string[] = [
-  "stanleywendeljoseph@gmail.com",
-  "pniceshippingservices@gmail.com",
-  "dadlyndaceus481@gmail.com",
-
-  // Ajoutez d'autres emails d'administrateurs ici
-];
-
-// Fonction pour vérifier si un email appartient à un administrateur
-export const isAdminEmail = (email: string): boolean => {
-  return adminEmails.includes(email.toLowerCase());
-};
+// The list lives in adminEmailList.ts, which the API (api/_lib/auth.ts) also reads.
+export { adminEmails, isAdminEmail } from "./adminEmailList";
 
 /** Same rule as the admin guard: the primary email must be in the list. */
 export function useIsAdmin(): boolean {

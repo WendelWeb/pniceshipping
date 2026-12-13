@@ -6,6 +6,7 @@ import { frFR } from "@clerk/localizations";
 import { RecoilRoot } from "recoil";
 import App from "./App.tsx";
 import { clerkAppearance } from "@/lib/clerk";
+import { SessionTokenBridge } from "@/services/SessionTokenBridge";
 
 const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -25,6 +26,7 @@ function ClerkWithRouter({ children }: { children: ReactNode }) {
       routerPush={(to) => navigate(to)}
       routerReplace={(to) => navigate(to, { replace: true })}
     >
+      <SessionTokenBridge />
       {children}
     </ClerkProvider>
   );
