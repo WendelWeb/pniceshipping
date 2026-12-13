@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "@clerk/clerk-react";
 import {
   CalendarPlus,
   ChevronRight,
@@ -33,6 +34,7 @@ import { STATUS, STATUS_FLOW, type StatusKey } from "@/lib/status";
 import { date, dateShort, plural } from "@/lib/format";
 import { destinationCity } from "@/lib/contact";
 import { cn } from "@/lib/utils";
+import { fetchAllUsers } from "@/services/usersApi";
 
 type ClientUser = UserType & { hasImage?: boolean };
 
@@ -87,6 +89,7 @@ function ParcelBar({ stats }: { stats: OwnerStats | undefined }) {
 
 const UserList = () => {
   const navigate = useNavigate();
+  const { getToken } = useAuth();
   const { setUser } = useUserContext();
   const { rows } = useAdminCounts();
   const [users, setUsers] = useState<ClientUser[]>([]);
@@ -104,12 +107,7 @@ const UserList = () => {
     try {
       setLoading(true);
       setError(null);
-      const response = await fetch("https://pniceshippingbackend-2.onrender.com/api/users");
-      if (!response.ok) {
-        throw new Error("Échec de la récupération des utilisateurs");
-      }
-      const data = await response.json();
-      setUsers(data.data);
+      setUsers(await fetchAllUsers<ClientUser>(getToken));
     } catch (err) {
       console.log(err);
       setError((err as Error).message);

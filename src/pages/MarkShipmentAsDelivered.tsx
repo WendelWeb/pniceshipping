@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "@clerk/clerk-react";
 import { ArrowRight, Inbox, PackageCheck, RotateCw, Search, UserRound, Users, X } from "lucide-react";
 import { PipelineNav } from "@/admin/components/PipelineNav";
 import { toast } from "sonner";
 import { getAllShipments } from "../utils/shipmentQueries";
+import { fetchAllUsers } from "@/services/usersApi";
 import { Shipment } from "@/types/shipment";
 import { useSettings } from "@/contexts/SettingsContext";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -44,6 +46,7 @@ interface ClientEntry {
 
 const MarkShipmentAsDelivered = () => {
   const { shippingRates, getRate, getSpecialItemPrice } = useSettings();
+  const { getToken } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [usersError, setUsersError] = useState(false);
@@ -71,10 +74,7 @@ const MarkShipmentAsDelivered = () => {
     try {
       setUsersLoading(true);
       setUsersError(false);
-      const response = await fetch("https://pniceshippingbackend-2.onrender.com/api/users");
-      if (!response.ok) throw new Error("Échec de la récupération des utilisateurs");
-      const data = await response.json();
-      setUsers(data.data);
+      setUsers(await fetchAllUsers<User>(getToken));
     } catch (err) {
       console.error(err);
       setUsersError(true);
