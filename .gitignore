@@ -11,7 +11,8 @@ node_modules
 dist
 dist-ssr
 *.local
-.drizzle.config.js
+# Secrets stay in env files (.env.local, .env), never in tracked files.
+.env
 
 clerk-backend/
 pnice-email-services-backend/
